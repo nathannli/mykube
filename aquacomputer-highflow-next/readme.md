@@ -25,14 +25,14 @@ sudo apt-get install -y lm-sensors jq curl
 sudo dnf install -y lm_sensors jq curl
 ```
 
-Confirm that `sensors` detects the device and that its name matches the script's expected `highflownext-hid-3-3` key:
+Confirm that `sensors` detects the device. The script resolves the device key at runtime by prefix, so any `highflownext-*` name works:
 
 ```bash
 sensors
-sensors -j | jq -e '."highflownext-hid-3-3"'
+sensors -j | jq -r 'keys[] | select(startswith("highflownext-"))'
 ```
 
-If the second command fails, inspect the JSON device keys and update the key in `highflow-exporter.sh` to match the detected device. Do not continue until readings are available.
+If the last command prints nothing, the device is not detected. Check the USB connection and kernel driver before continuing.
 
 ## 2. Install Node Exporter
 
@@ -112,7 +112,7 @@ Run it as the service account so permissions match its scheduled execution:
 sudo -u "$SERVICE_USER" "$REPO/highflow-exporter.sh"
 ```
 
-Check the generated file and verify Node Exporter serves all five metrics:
+Check the generated file and verify Node Exporter serves all six metrics:
 
 ```bash
 cat /var/lib/node_exporter/textfile_collector/highflow.prom
@@ -121,11 +121,14 @@ curl --fail --silent http://127.0.0.1:9100/metrics | grep '^highflow_'
 
 Expected metric names:
 
+- `highflow_up`
 - `highflow_flow_lph`
 - `highflow_water_quality_percent`
 - `highflow_conductivity_nscm`
 - `highflow_coolant_temp_celsius`
 - `highflow_dissipated_power_watts`
+
+The script always writes the metrics file. When the sensor read fails it writes `highflow_up 0` and no sensor series, so a broken exporter shows up as a gap instead of repeating the last good values. Alert on `highflow_up == 0` or `absent(highflow_up)`.
 
 Do not proceed if the script fails, the metrics file is missing, or the metrics endpoint does not return these names. Check `sensors -j`, `jq`, file ownership, and the Node Exporter journal.
 

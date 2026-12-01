@@ -1,9 +1,16 @@
 #!/bin/bash
 OUT=/var/lib/node_exporter/textfile_collector/highflow.prom
-DATA=$(sensors -j 2>/dev/null | jq '.["highflownext-hid-3-3"]')
+SENSORS=$(sensors -j 2>/dev/null)
+HW=$(echo "$SENSORS" | jq -r 'keys[] | select(startswith("highflownext-"))' | head -1)
+DATA=$(echo "$SENSORS" | jq --arg hw "$HW" '.[$hw]')
 
 if [ -z "$DATA" ] || [ "$DATA" = "null" ]; then
   echo "[$(date)] ERROR: Failed to retrieve sensor data"
+  cat <<EOF >$OUT
+# HELP highflow_up Whether the Highflow Next sensor was read successfully
+# TYPE highflow_up gauge
+highflow_up 0
+EOF
   exit 1
 fi
 
@@ -15,6 +22,9 @@ COOLANT_TEMP=$(echo $DATA | jq '."Coolant temp".temp1_input')
 DISSIPATED_POWER=$(echo $DATA | jq '."Dissipated power".power1_input / 1000')
 
 cat <<EOF >$OUT
+# HELP highflow_up Whether the Highflow Next sensor was read successfully
+# TYPE highflow_up gauge
+highflow_up 1
 # HELP highflow_flow_lph Flow rate in liters per hour
 # TYPE highflow_flow_lph gauge
 highflow_flow_lph $FLOW
