@@ -27,6 +27,7 @@ LOGGER.info(f"Loaded config: {CONFIG}")
 TOU_PRICING = TimeOfUseElectricityPricing()
 
 app = Flask(__name__)
+METRICS_DEVICE_TIMEOUT_SECONDS = 20
 
 
 def obscure_credentials(message: str) -> str:
@@ -72,7 +73,6 @@ async def connect_to_device(
         dev = None
         try:
             dev = await Device.connect(config=device_config)
-            await dev.update()
             return dev
         except Exception as e:
             if dev is not None:
@@ -301,24 +301,42 @@ async def get_metrics_KP125M(ip_list: list[str]) -> dict[Any, Any]:
     return output_dict
 
 
+async def collect_metrics():
+    polls = [get_metrics_HS300(CONFIG.HS300_IP)] + [
+        get_metrics_KP125M([ip]) for ip in CONFIG.KP125M_IPS
+    ]
+    ips = [CONFIG.HS300_IP, *CONFIG.KP125M_IPS]
+    results = await asyncio.gather(
+        *[
+            asyncio.wait_for(poll, timeout=METRICS_DEVICE_TIMEOUT_SECONDS)
+            for poll in polls
+        ],
+        return_exceptions=True,
+    )
+    data = {}
+    device_status = {}
+    for ip, result in zip(ips, results):
+        if isinstance(result, BaseException):
+            log_device_error(ip, result, context="Metrics poll failed or timed out")
+            device_status[ip] = False
+        else:
+            data.update(result)
+            device_status[ip] = bool(result)
+    return data, device_status
+
+
 @app.route("/metrics")
 def metrics():
     registry = CollectorRegistry()
-
-    # Run asyncio task inside Flask
-    hs300_data = {}
-    kp125m_data = {}
-
-    try:
-        hs300_data = asyncio.run(get_metrics_HS300(CONFIG.HS300_IP))
-    except Exception as e:
-        LOGGER.error(f"Error in metrics route from get_metrics_HS300: {e}")
-    try:
-        kp125m_data = asyncio.run(get_metrics_KP125M(CONFIG.KP125M_IPS))
-    except Exception as e:
-        LOGGER.error(f"Error in metrics route from get_metrics_KP125M: {e}")
-
-    data = {**hs300_data, **kp125m_data}
+    data, device_status = asyncio.run(collect_metrics())
+    status_gauge = Gauge(
+        name="kasa_device_poll_success",
+        documentation="Whether the device returned power readings during this scrape",
+        labelnames=["ip"],
+        registry=registry,
+    )
+    for ip, success in device_status.items():
+        status_gauge.labels(ip=ip).set(success)
 
     # gauge for devices
     g = Gauge(

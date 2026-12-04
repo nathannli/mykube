@@ -74,6 +74,10 @@ def test_radiator_turns_off_when_all_desktops_off():
 
     with patch.object(
         flask_app,
+        "turn_off_desktop_plugs_if_no_power_HS300",
+        AsyncMock(return_value=True),
+    ), patch.object(
+        flask_app,
         "connect_to_kp125m_device",
         AsyncMock(return_value=radiator),
     ), patch.object(
@@ -99,6 +103,10 @@ def test_radiator_untouched_when_desktop_still_on():
     radiator = _make_device("radiator")
 
     with patch.object(
+        flask_app,
+        "turn_off_desktop_plugs_if_no_power_HS300",
+        AsyncMock(return_value=True),
+    ), patch.object(
         flask_app,
         "connect_to_kp125m_device",
         AsyncMock(return_value=radiator),
@@ -402,3 +410,74 @@ def test_require_list_env_parses_and_fails_when_missing(monkeypatch):
 
     monkeypatch.setenv("RADIATOR_POWEROFF_EXCLUDED_DEVICES", "5950x, 14ks")
     assert require_list_env("RADIATOR_POWEROFF_EXCLUDED_DEVICES") == ["5950x", "14ks"]
+
+
+def test_v1_metrics_isolates_stalled_devices_and_recovers(monkeypatch):
+    import time
+
+    monkeypatch.setattr(flask_app, "METRICS_DEVICE_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(flask_app.CONFIG, "KP125M_IPS", ["bad", "good"])
+    cancelled = set()
+    started_ips = set()
+    all_started = asyncio.Event()
+
+    async def stalled_connect(ip, *args, **kwargs):
+        started_ips.add(ip)
+        if len(started_ips) == 3:
+            all_started.set()
+        if ip == "good":
+            await all_started.wait()
+            return _make_energy_device("healthy", watts=28)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.add(ip)
+
+    client = flask_app.app.test_client()
+    with patch.object(flask_app, "connect_to_hs300_device", stalled_connect), patch.object(
+        flask_app, "connect_to_kp125m_device", stalled_connect
+    ):
+        started = time.monotonic()
+        response = client.get("/metrics")
+        elapsed = time.monotonic() - started
+
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert 'kasapower_watts{device="healthy"} 28.0' in body
+    assert 'kasa_device_poll_success{ip="good"} 1.0' in body
+    assert 'kasa_device_poll_success{ip="bad"} 0.0' in body
+    assert f'kasa_device_poll_success{{ip="{flask_app.CONFIG.HS300_IP}"}} 0.0' in body
+    assert "electricity_price" in body
+    assert elapsed < 1
+    assert cancelled == {flask_app.CONFIG.HS300_IP, "bad"}
+
+    recovered = _make_hs300([_make_energy_device("recovered", watts=42)])
+    with patch.object(
+        flask_app, "connect_to_hs300_device", AsyncMock(return_value=recovered)
+    ), patch.object(flask_app, "connect_to_kp125m_device", stalled_connect):
+        response = client.get("/metrics")
+    assert 'kasapower_watts{device="recovered"} 42.0' in response.get_data(as_text=True)
+    recovered.disconnect.assert_awaited_once()
+
+
+def test_v1_metrics_does_not_reuse_previous_readings(monkeypatch):
+    monkeypatch.setattr(flask_app.CONFIG, "KP125M_IPS", [])
+    client = flask_app.app.test_client()
+    with patch.object(
+        flask_app, "get_metrics_HS300", AsyncMock(return_value={"desktop": 90})
+    ):
+        assert 'kasapower_watts{device="desktop"} 90.0' in client.get("/metrics").get_data(as_text=True)
+    with patch.object(
+        flask_app, "get_metrics_HS300", AsyncMock(side_effect=OSError(113, "unreachable"))
+    ):
+        response = client.get("/metrics")
+    assert response.status_code == 200
+    assert 'device="desktop"' not in response.get_data(as_text=True)
+
+
+def test_connect_uses_readings_from_device_connect():
+    device = _make_energy_device("desktop", watts=90)
+    device.update = AsyncMock()
+    with patch.object(flask_app.Device, "connect", AsyncMock(return_value=device)):
+        assert asyncio.run(flask_app.connect_to_device(object(), "test")) is device
+    device.update.assert_not_awaited()

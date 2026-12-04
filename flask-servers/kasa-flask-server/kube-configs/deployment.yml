@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: kasa-flask-server-exporter
-          image: nathannnli/mykasa:v94
+          image: nathannnli/mykasa:v95
           imagePullPolicy: Always
           ports:
             - containerPort: 9101
