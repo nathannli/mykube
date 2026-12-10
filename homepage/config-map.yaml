@@ -51,8 +51,6 @@ data:
             - href: http://10.20.0.1/
         - Sunshine:
             - href: https://10.20.0.19:47990/
-        - cliproxyapi:
-            - href: http://10.20.0.16:8317/management.html
 
   services.yaml:
     ""
