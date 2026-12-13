@@ -4,6 +4,10 @@ metadata:
   name: metabase-ingress
   namespace: metabase
 spec:
+  tls:
+  - hosts:
+    - mymetabase.internal
+    secretName: metabase-tls
   rules:
   - host: mymetabase.internal
     http:
