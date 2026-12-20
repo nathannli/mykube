@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Unbound IPv6 ACL sync every 2 minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=2min
+Unit=sync-unbound-ipv6-acl.service
+
+[Install]
+WantedBy=timers.target

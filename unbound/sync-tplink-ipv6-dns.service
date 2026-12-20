@@ -1,0 +1,8 @@
+[Unit]
+Description=Sync TP-Link BE9300 IPv6 DNS with current ISP prefix
+After=network-online.target sync-unbound-ipv6-acl.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ipv6-dns-sync/.venv/bin/python /opt/ipv6-dns-sync/sync_tplink_ipv6_dns.py

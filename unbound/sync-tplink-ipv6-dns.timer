@@ -1,0 +1,10 @@
+[Unit]
+Description=Check ISP IPv6 prefix and sync TP-Link DNS every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=sync-tplink-ipv6-dns.service
+
+[Install]
+WantedBy=timers.target

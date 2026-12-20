@@ -1,0 +1,8 @@
+[Unit]
+Description=Sync Unbound IPv6 access-control with current ISP prefix
+After=network-online.target unbound.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sync-unbound-ipv6-acl.sh end0
