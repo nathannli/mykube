@@ -16,6 +16,16 @@
   </header>
 
   <main class="wrap">
+    <section class="trend-panel" id="price-trend" aria-labelledby="trend-title" hidden>
+      <div class="trend-head">
+        <h2 id="trend-title">Price trend</h2>
+        <p class="trend-sub" id="trend-sub"></p>
+      </div>
+      <div class="trend-summary" id="trend-summary"></div>
+      <ol class="trend-list" id="trend-list"></ol>
+      <p class="trend-empty" id="trend-empty" hidden></p>
+    </section>
+
     <section class="toolbar" aria-label="Filters">
       <div class="tabs" id="type-tabs" role="group" aria-label="Listing type">
         <button type="button" class="tab is-active" data-type="all" aria-pressed="true">All <span class="tab-count" data-count="all"></span></button>
@@ -50,7 +60,7 @@
   </main>
 
   <footer class="page-footer">
-    <div class="wrap">Data from HouseSigma and condos.ca</div>
+    <div class="wrap">Data from HouseSigma and condos.ca · Price history from HouseSigma</div>
   </footer>
 
   <script src="app.js" defer></script>

@@ -21,6 +21,11 @@ const els = {
   count: document.getElementById('result-count'),
   listings: document.getElementById('listings'),
   empty: document.getElementById('empty'),
+  trend: document.getElementById('price-trend'),
+  trendSub: document.getElementById('trend-sub'),
+  trendSummary: document.getElementById('trend-summary'),
+  trendList: document.getElementById('trend-list'),
+  trendEmpty: document.getElementById('trend-empty'),
 };
 
 let groups = [];
@@ -66,6 +71,27 @@ function cleanAddress(value) {
   return String(value ?? '').split(',')[0].replace(/\s+/g, ' ').trim();
 }
 
+function normalizeHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      if (!entry || typeof entry !== 'object') return null;
+      const date = String(entry.date ?? '').trim();
+      const price = String(entry.price ?? '').trim();
+      const priceValue = parsePrice(price);
+      if (!date || priceValue === null) return null;
+      return {
+        date,
+        price,
+        priceValue,
+        change: String(entry.change ?? '').trim(),
+        event: String(entry.event ?? '').trim(),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
 function normalizeListing(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const source = String(raw.source || '').trim().toLowerCase() || 'unknown';
@@ -86,6 +112,7 @@ function normalizeListing(raw) {
     exactArea: EXACT_AREA_RE.test(area),
     areaValue: parseArea(area),
     maintenanceFee: String(raw.maintenance_fee ?? '').trim(),
+    priceHistory: normalizeHistory(raw.price_history),
   };
 }
 
@@ -96,6 +123,27 @@ function buildGroup(items) {
   const first = (field) => items.map((item) => item[field]).find(Boolean) || '';
   const prices = [...new Set(items.map((item) => item.price).filter(Boolean))];
   const areaItem = items.find((item) => item.exactArea) || items.find((item) => item.area) || null;
+  const historyItem = [...items]
+    .filter((item) => item.priceHistory.length)
+    .sort((a, b) => b.priceHistory.length - a.priceHistory.length || rank(a) - rank(b))[0] || null;
+  const priceHistory = historyItem ? historyItem.priceHistory : [];
+  const priceChanges = [];
+  for (let index = 1; index < priceHistory.length; index += 1) {
+    const previous = priceHistory[index - 1];
+    const current = priceHistory[index];
+    const diff = current.priceValue - previous.priceValue;
+    if (!diff) continue;
+    priceChanges.push({
+      date: current.date,
+      fromDate: previous.date,
+      from: previous.price,
+      fromValue: previous.priceValue,
+      to: current.price,
+      toValue: current.priceValue,
+      diff,
+      pct: previous.priceValue ? (diff / previous.priceValue) * 100 : null,
+    });
+  }
   const sources = [];
   const seenSources = new Set();
   for (const item of sorted) {
@@ -116,6 +164,8 @@ function buildGroup(items) {
     areaValue: areaItem ? areaItem.areaValue : null,
     maintenanceFee: primary.maintenanceFee || first('maintenanceFee'),
     sources,
+    priceHistory,
+    priceChanges,
   };
   group.bedValue = bedScore(group.beds);
   group.searchText = [group.address, group.mls, ...items.map((item) => `${item.title} ${item.sourceLabel} ${item.source}`)]
@@ -127,6 +177,122 @@ function buildGroup(items) {
 function displayPrice(value) {
   if (typeof value === 'number') return `$${value.toLocaleString('en-CA')}`;
   return String(value ?? '').trim() || '—';
+}
+
+function formatDate(value) {
+  const text = String(value ?? '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return text || '—';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+}
+
+function formatPct(value) {
+  if (!Number.isFinite(value)) return '';
+  return `${Math.abs(value).toFixed(1).replace(/\.0$/, '')}%`;
+}
+
+function formatChange(diff, pct) {
+  const money = `$${Math.abs(diff).toLocaleString('en-CA')}`;
+  const pctText = formatPct(pct);
+  if (!pctText) return money;
+  return `${money} (${diff < 0 ? '-' : '+'}${pctText})`;
+}
+
+function changeText(diff, pct) {
+  return `${diff < 0 ? '↓' : '↑'} ${formatChange(diff, pct)}`;
+}
+
+function changeClass(diff) {
+  return diff < 0 ? 'trend-down' : 'trend-up';
+}
+
+function median(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function renderTrendCard(type) {
+  const typeLabel = type === 'sale' ? 'For sale' : 'For rent';
+  const items = groups.filter((group) => group.listingType === type);
+  const medianValue = median(items.map((group) => group.priceValue));
+  const changes = items
+    .flatMap((group) => group.priceChanges.map((change) => ({ ...change, group })))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const cuts = changes.filter((change) => change.diff < 0).length;
+  const raises = changes.filter((change) => change.diff > 0).length;
+  const latest = changes[0] || null;
+  const notes = [];
+  if (cuts) notes.push(`${cuts} price cut${cuts === 1 ? '' : 's'}`);
+  if (raises) notes.push(`${raises} price increase${raises === 1 ? '' : 's'}`);
+  const medianText = medianValue === null
+    ? '—'
+    : `${displayPrice(medianValue)}${type === 'rent' ? '/mo' : ''}`;
+  return el('article', { class: 'trend-card' },
+    el('div', { class: 'trend-card-top' },
+      el('span', { class: `badge badge-${type}` }, typeLabel),
+      el('span', { class: 'trend-count' }, `${items.length} listing${items.length === 1 ? '' : 's'}`),
+    ),
+    el('p', { class: 'trend-median' },
+      el('span', { class: 'trend-label' }, 'Median asking'),
+      ' ',
+      el('strong', {}, medianText),
+    ),
+    el('p', { class: 'trend-note' }, notes.length ? notes.join(' · ') : 'No price changes on current listings'),
+    latest
+      ? el('p', { class: 'trend-latest' },
+          `Latest: ${latest.group.address} `,
+          el('span', { class: `trend-change ${changeClass(latest.diff)}` }, changeText(latest.diff, latest.pct)),
+          ` on ${formatDate(latest.date)}`,
+        )
+      : null,
+  );
+}
+
+function allPriceChanges() {
+  return groups
+    .flatMap((group) => group.priceChanges.map((change) => ({ ...change, group })))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.group.address.localeCompare(b.group.address));
+}
+
+function renderTrendEvent(change) {
+  const { group } = change;
+  const typeLabel = group.listingType === 'sale' ? 'For sale' : group.listingType === 'rent' ? 'For rent' : group.listingType || 'Listing';
+  const badgeClass = group.listingType === 'sale' || group.listingType === 'rent' ? `badge badge-${group.listingType}` : 'badge badge-other';
+  return el('li', { class: 'trend-event' },
+    el('span', { class: badgeClass }, typeLabel),
+    el('div', { class: 'trend-event-body' },
+      el('p', { class: 'trend-event-head' },
+        el('strong', {}, group.address),
+        el('span', { class: `trend-change ${changeClass(change.diff)}` }, changeText(change.diff, change.pct)),
+      ),
+      el('p', { class: 'trend-event-detail' },
+        `${displayPrice(change.from)} on ${formatDate(change.fromDate)} → ${displayPrice(change.to)} on ${formatDate(change.date)}`,
+      ),
+    ),
+  );
+}
+
+function renderTrend() {
+  if (!els.trend) return;
+  els.trend.hidden = false;
+  const withHistory = groups.filter((group) => group.priceHistory.length).length;
+  const events = allPriceChanges();
+  const sourceNote = withHistory
+    ? 'Source: HouseSigma listing history.'
+    : 'No price history in the current data yet.';
+  els.trendSub.textContent = `Asking-price changes on current listings. ${sourceNote}`;
+  els.trendSummary.replaceChildren(renderTrendCard('sale'), renderTrendCard('rent'));
+  els.trendList.replaceChildren(...events.map(renderTrendEvent));
+  els.trendList.hidden = events.length === 0;
+  els.trendEmpty.hidden = events.length > 0;
+  if (!events.length) {
+    els.trendEmpty.textContent = withHistory
+      ? 'No price changes on current listings since they were listed.'
+      : 'No price history in the current data yet.';
+  }
 }
 
 function renderCard(group) {
@@ -146,9 +312,21 @@ function renderCard(group) {
       el('span', { 'aria-hidden': 'true' }, ' ↗'),
     ),
   );
+  const first = group.priceHistory[0];
+  const last = group.priceHistory[group.priceHistory.length - 1];
+  const trendLine = first && last && group.priceChanges.length
+    ? (() => {
+        const diff = last.priceValue - first.priceValue;
+        const pct = first.priceValue ? (diff / first.priceValue) * 100 : null;
+        return el('p', { class: `card-trend ${changeClass(diff)}` },
+          `${changeText(diff, pct)} from ${displayPrice(first.price)} on ${formatDate(last.date)}`,
+        );
+      })()
+    : null;
   return el('article', { class: 'card' },
     el('div', { class: 'card-top' }, el('span', { class: badgeClass }, typeLabel)),
     el('p', { class: 'price' }, displayPrice(group.price)),
+    trendLine,
     el('h2', { class: 'address' }, group.address),
     el('dl', { class: 'facts' },
       ...facts.map(([label, value]) =>
@@ -253,6 +431,7 @@ async function load() {
 
     setupFilters();
     updateSummary(updatedAt);
+    renderTrend();
     render();
   } catch (error) {
     console.error(error);
