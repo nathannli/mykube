@@ -572,3 +572,18 @@ class TestGetCurrentPrice:
 
         # Hour 14 (2:00 PM) in winter weekday: partial peak (11-16) = 0.146
         assert dec_22_2025_price == 0.146
+
+    @patch('time_of_use_electricity_pricing.datetime')
+    def test_2027_holidays_are_off_peak(self, mock_datetime):
+        """Alectra 2027 holidays use the off-peak price at noon on a weekday."""
+        mock_datetime.side_effect = lambda *args, **kw: datetime(*args, **kw)
+        holidays = [
+            (1, 1), (2, 15), (3, 26), (5, 24), (7, 1),
+            (8, 2), (9, 6), (10, 11), (12, 27), (12, 28),
+        ]
+        for month, day in holidays:
+            mock_datetime.now.return_value = make_toronto_datetime(2027, month, day, 12, 30)
+            pricing = TimeOfUseElectricityPricing()
+            assert pricing.is_weekday()
+            expected = 0.091 if month < 5 or month > 10 else 0.098
+            assert pricing.get_current_price() == expected, (month, day)

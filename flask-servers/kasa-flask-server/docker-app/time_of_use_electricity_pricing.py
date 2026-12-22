@@ -21,6 +21,17 @@ HOLIDAY_DATES = [
     datetime(year=2026, month=10, day=12, tzinfo=ZoneInfo("America/Toronto")),  # Thanksgiving Day
     datetime(year=2026, month=12, day=25, tzinfo=ZoneInfo("America/Toronto")),  # Christmas Day
     datetime(year=2026, month=12, day=28, tzinfo=ZoneInfo("America/Toronto")),  # Boxing Day
+    # 2027
+    datetime(year=2027, month=1, day=1, tzinfo=ZoneInfo("America/Toronto")),    # New Year's Day
+    datetime(year=2027, month=2, day=15, tzinfo=ZoneInfo("America/Toronto")),   # Family Day
+    datetime(year=2027, month=3, day=26, tzinfo=ZoneInfo("America/Toronto")),   # Good Friday
+    datetime(year=2027, month=5, day=24, tzinfo=ZoneInfo("America/Toronto")),   # Victoria Day
+    datetime(year=2027, month=7, day=1, tzinfo=ZoneInfo("America/Toronto")),    # Canada Day
+    datetime(year=2027, month=8, day=2, tzinfo=ZoneInfo("America/Toronto")),    # Civic Holiday
+    datetime(year=2027, month=9, day=6, tzinfo=ZoneInfo("America/Toronto")),    # Labour Day
+    datetime(year=2027, month=10, day=11, tzinfo=ZoneInfo("America/Toronto")),  # Thanksgiving Day
+    datetime(year=2027, month=12, day=27, tzinfo=ZoneInfo("America/Toronto")),  # Christmas Day (observed)
+    datetime(year=2027, month=12, day=28, tzinfo=ZoneInfo("America/Toronto")),  # Boxing Day (observed)
 ]
 
 class TimeOfUseElectricityPricing:
