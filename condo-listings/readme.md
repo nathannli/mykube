@@ -5,7 +5,7 @@ Static website that shows the 488 University Avenue condo listings and their pri
 ## layout
 
 - `site/`: page files (`index.html`, `style.css`, `app.js`), served at `/`.
-- `data/`: data files from the scraper, served at `/data/` (for example `data/488-university-both.json`).
+- `data/`: data files from the scraper, served at `/data/` (for example `data/488-university-both.json` and `data/price-trend.json`).
 - `config-map.yaml`: nginx config. `/data/` has caching turned off so a new scrape shows at once.
 - `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5` and mounts two host folders read-only:
   - `/home/nathan/git/mykube/condo-listings/site` -> `/srv/site`
@@ -14,18 +14,20 @@ Static website that shows the 488 University Avenue condo listings and their pri
 
 ## data
 
-The site fetches `data/488-university-both.json`. It shows one card per MLS number and merges rows from HouseSigma and condos.ca. If the JSON is a snapshot object, it reads its `listings` field.
+The site fetches `data/488-university-both.json` and `data/price-trend.json`. It shows one card per MLS number and merges rows from HouseSigma and condos.ca. If the JSON is a snapshot object, it reads its `listings` field.
 
-HouseSigma rows include `price_history` when the listing page has a price-change table. The page uses it for the Price trend panel at the top and the change line on each card. Entries run oldest first and hold `date`, `price`, `change`, and `event`.
+HouseSigma rows include `price_history`. Listings with price changes hold the initial `Listed` price and each later `Price change` row. Listings without changes hold one `Listed` entry from the listing history table. The page uses this for the Price trend panel at the top and the line under each price. Entries run oldest first and hold `date`, `price`, `change`, and `event`.
+
+`price-trend.json` holds one point per UTC day with the sale and rent count and median asking price (or monthly rent) from saved scrapes. The scraper writes it next to its `--output` file on each saved snapshot.
 
 The pod reads the data folder on `rpi5` (`/home/nathan/git/mykube/condo-listings/data`), not the checkout on the Mac. Point the scraper at the Mac checkout, for example:
 
     uv run condo-scraper --source both \
       --output ../mykube/condo-listings/data/488-university-both.json
 
-Then get the file to the Pi: copy it with `scp` or `rsync` into `/home/nathan/git/mykube/condo-listings/data/`, or commit and push `mykube`, then pull on the Pi. The host folder must exist on `rpi5` before the pod starts. No image rebuild or pod restart is needed to update the data or the page files.
+This also updates `../mykube/condo-listings/data/price-trend.json`. Then get the files to the Pi: copy them with `scp` or `rsync` into `/home/nathan/git/mykube/condo-listings/data/`, or commit and push `mykube`, then pull on the Pi. The host folder must exist on `rpi5` before the pod starts. No image rebuild or pod restart is needed to update the data or the page files.
 
-`data/488-university-both.json` is tracked in git and holds a seed copy of the 2026-12-22 scrape. If the scraper overwrites it, commit the new file or expect it in `git status`.
+`data/488-university-both.json` and `data/price-trend.json` are tracked in git and hold seed copies of the 2026-12-22 scrape. If the scraper overwrites them, commit the new files or expect them in `git status`.
 
 ## deploy
 

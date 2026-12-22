@@ -173,6 +173,31 @@ h1 {
   color: var(--up);
 }
 
+.trend-track {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.trend-track:empty {
+  display: none;
+}
+
+.trend-track-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.trend-track-detail {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
 .trend-list {
   list-style: none;
   margin: 14px 0 0;
@@ -395,6 +420,12 @@ a:focus-visible {
   margin: -6px 0 0;
   font-size: 13px;
   font-weight: 600;
+}
+
+.card-listed {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .address {

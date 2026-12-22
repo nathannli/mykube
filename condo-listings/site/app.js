@@ -1,4 +1,5 @@
 const DATA_URL = 'data/488-university-both.json';
+const TREND_URL = 'data/price-trend.json';
 
 const SOURCE_LABELS = {
   housesigma: 'HouseSigma',
@@ -24,11 +25,13 @@ const els = {
   trend: document.getElementById('price-trend'),
   trendSub: document.getElementById('trend-sub'),
   trendSummary: document.getElementById('trend-summary'),
+  trendTrack: document.getElementById('trend-track'),
   trendList: document.getElementById('trend-list'),
   trendEmpty: document.getElementById('trend-empty'),
 };
 
 let groups = [];
+let trackedTrend = null;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -71,6 +74,12 @@ function cleanAddress(value) {
   return String(value ?? '').split(',')[0].replace(/\s+/g, ' ').trim();
 }
 
+function typeMeta(type) {
+  if (type === 'sale') return { label: 'For sale', badgeClass: 'badge badge-sale' };
+  if (type === 'rent') return { label: 'For rent', badgeClass: 'badge badge-rent' };
+  return { label: type || 'Listing', badgeClass: 'badge badge-other' };
+}
+
 function normalizeHistory(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -80,13 +89,7 @@ function normalizeHistory(raw) {
       const price = String(entry.price ?? '').trim();
       const priceValue = parsePrice(price);
       if (!date || priceValue === null) return null;
-      return {
-        date,
-        price,
-        priceValue,
-        change: String(entry.change ?? '').trim(),
-        event: String(entry.event ?? '').trim(),
-      };
+      return { date, price, priceValue };
     })
     .filter(Boolean)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -137,9 +140,7 @@ function buildGroup(items) {
       date: current.date,
       fromDate: previous.date,
       from: previous.price,
-      fromValue: previous.priceValue,
       to: current.price,
-      toValue: current.priceValue,
       diff,
       pct: previous.priceValue ? (diff / previous.priceValue) * 100 : null,
     });
@@ -214,13 +215,18 @@ function median(values) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+function collectPriceChanges(types) {
+  return groups
+    .filter((group) => !types || types.includes(group.listingType))
+    .flatMap((group) => group.priceChanges.map((change) => ({ ...change, group })))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.group.address.localeCompare(b.group.address));
+}
+
 function renderTrendCard(type) {
-  const typeLabel = type === 'sale' ? 'For sale' : 'For rent';
+  const meta = typeMeta(type);
   const items = groups.filter((group) => group.listingType === type);
   const medianValue = median(items.map((group) => group.priceValue));
-  const changes = items
-    .flatMap((group) => group.priceChanges.map((change) => ({ ...change, group })))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const changes = collectPriceChanges([type]);
   const cuts = changes.filter((change) => change.diff < 0).length;
   const raises = changes.filter((change) => change.diff > 0).length;
   const latest = changes[0] || null;
@@ -232,14 +238,10 @@ function renderTrendCard(type) {
     : `${displayPrice(medianValue)}${type === 'rent' ? '/mo' : ''}`;
   return el('article', { class: 'trend-card' },
     el('div', { class: 'trend-card-top' },
-      el('span', { class: `badge badge-${type}` }, typeLabel),
+      el('span', { class: meta.badgeClass }, meta.label),
       el('span', { class: 'trend-count' }, `${items.length} listing${items.length === 1 ? '' : 's'}`),
     ),
-    el('p', { class: 'trend-median' },
-      el('span', { class: 'trend-label' }, 'Median asking'),
-      ' ',
-      el('strong', {}, medianText),
-    ),
+    el('p', { class: 'trend-median' }, 'Median asking ', el('strong', {}, medianText)),
     el('p', { class: 'trend-note' }, notes.length ? notes.join(' · ') : 'No price changes on current listings'),
     latest
       ? el('p', { class: 'trend-latest' },
@@ -251,18 +253,45 @@ function renderTrendCard(type) {
   );
 }
 
-function allPriceChanges() {
-  return groups
-    .flatMap((group) => group.priceChanges.map((change) => ({ ...change, group })))
-    .sort((a, b) => b.date.localeCompare(a.date) || a.group.address.localeCompare(b.group.address));
+function renderTrackedTrend(types) {
+  if (!els.trendTrack) return;
+  const points = Array.isArray(trackedTrend?.points) ? trackedTrend.points : [];
+  if (!points.length) {
+    els.trendTrack.replaceChildren();
+    return;
+  }
+  const first = points[0];
+  const latest = points[points.length - 1];
+  const parts = [];
+  for (const type of types) {
+    const current = latest[type];
+    if (!current || !Number.isFinite(current.median_price)) continue;
+    const label = type === 'sale' ? 'Sale' : 'Rent';
+    const suffix = type === 'rent' ? '/mo' : '';
+    const start = first[type];
+    let note = 'baseline';
+    if (points.length > 1 && start && Number.isFinite(start.median_price)) {
+      const diff = current.median_price - start.median_price;
+      const pct = start.median_price ? (diff / start.median_price) * 100 : null;
+      note = diff === 0
+        ? `no change since ${formatDate(first.date)}`
+        : `${changeText(diff, pct)} since ${formatDate(first.date)}`;
+    }
+    parts.push(`${label} median ${displayPrice(current.median_price)}${suffix} (${note})`);
+  }
+  els.trendTrack.replaceChildren(
+    el('p', { class: 'trend-track-title' },
+      `Tracked scrapes · ${points.length} day${points.length === 1 ? '' : 's'} · latest ${formatDate(latest.date)}`,
+    ),
+    el('p', { class: 'trend-track-detail' }, parts.join(' · ')),
+  );
 }
 
 function renderTrendEvent(change) {
   const { group } = change;
-  const typeLabel = group.listingType === 'sale' ? 'For sale' : group.listingType === 'rent' ? 'For rent' : group.listingType || 'Listing';
-  const badgeClass = group.listingType === 'sale' || group.listingType === 'rent' ? `badge badge-${group.listingType}` : 'badge badge-other';
+  const meta = typeMeta(group.listingType);
   return el('li', { class: 'trend-event' },
-    el('span', { class: badgeClass }, typeLabel),
+    el('span', { class: meta.badgeClass }, meta.label),
     el('div', { class: 'trend-event-body' },
       el('p', { class: 'trend-event-head' },
         el('strong', {}, group.address),
@@ -278,13 +307,15 @@ function renderTrendEvent(change) {
 function renderTrend() {
   if (!els.trend) return;
   els.trend.hidden = false;
+  const types = state.type === 'all' ? ['sale', 'rent'] : [state.type];
   const withHistory = groups.filter((group) => group.priceHistory.length).length;
-  const events = allPriceChanges();
+  const events = collectPriceChanges(types);
   const sourceNote = withHistory
     ? 'Source: HouseSigma listing history.'
     : 'No price history in the current data yet.';
   els.trendSub.textContent = `Asking-price changes on current listings. ${sourceNote}`;
-  els.trendSummary.replaceChildren(renderTrendCard('sale'), renderTrendCard('rent'));
+  els.trendSummary.replaceChildren(...types.map(renderTrendCard));
+  renderTrackedTrend(types);
   els.trendList.replaceChildren(...events.map(renderTrendEvent));
   els.trendList.hidden = events.length === 0;
   els.trendEmpty.hidden = events.length > 0;
@@ -296,8 +327,7 @@ function renderTrend() {
 }
 
 function renderCard(group) {
-  const typeLabel = group.listingType === 'sale' ? 'For sale' : group.listingType === 'rent' ? 'For rent' : group.listingType || 'Listing';
-  const badgeClass = group.listingType === 'sale' || group.listingType === 'rent' ? `badge badge-${group.listingType}` : 'badge badge-other';
+  const meta = typeMeta(group.listingType);
   const facts = [
     ['Beds', group.beds],
     ['Baths', group.baths],
@@ -313,18 +343,19 @@ function renderCard(group) {
     ),
   );
   const first = group.priceHistory[0];
-  const last = group.priceHistory[group.priceHistory.length - 1];
-  const trendLine = first && last && group.priceChanges.length
-    ? (() => {
-        const diff = last.priceValue - first.priceValue;
-        const pct = first.priceValue ? (diff / first.priceValue) * 100 : null;
-        return el('p', { class: `card-trend ${changeClass(diff)}` },
-          `${changeText(diff, pct)} from ${displayPrice(first.price)} on ${formatDate(last.date)}`,
-        );
-      })()
-    : null;
+  const latestChange = group.priceChanges[group.priceChanges.length - 1];
+  let trendLine = null;
+  if (latestChange) {
+    trendLine = el('p', { class: `card-trend ${changeClass(latestChange.diff)}` },
+      `${changeText(latestChange.diff, latestChange.pct)} from ${displayPrice(latestChange.from)} · ${formatDate(latestChange.date)}`,
+    );
+  } else if (first) {
+    trendLine = el('p', { class: 'card-listed' },
+      `Listed ${displayPrice(first.price)} on ${formatDate(first.date)}`,
+    );
+  }
   return el('article', { class: 'card' },
-    el('div', { class: 'card-top' }, el('span', { class: badgeClass }, typeLabel)),
+    el('div', { class: 'card-top' }, el('span', { class: meta.badgeClass }, meta.label)),
     el('p', { class: 'price' }, displayPrice(group.price)),
     trendLine,
     el('h2', { class: 'address' }, group.address),
@@ -407,9 +438,20 @@ function showLoadError(error) {
 
 async function load() {
   try {
-    const response = await fetch(DATA_URL, { cache: 'no-store' });
+    const [response, trendResponse] = await Promise.all([
+      fetch(DATA_URL, { cache: 'no-store' }),
+      fetch(TREND_URL, { cache: 'no-store' }).catch(() => null),
+    ]);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
+    trackedTrend = null;
+    if (trendResponse && trendResponse.ok) {
+      try {
+        trackedTrend = await trendResponse.json();
+      } catch (error) {
+        trackedTrend = null;
+      }
+    }
     const rawListings = Array.isArray(payload)
       ? payload
       : Array.isArray(payload?.listings)
@@ -448,6 +490,7 @@ els.tabs.addEventListener('click', (event) => {
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-pressed', String(active));
   }
+  renderTrend();
   render();
 });
 els.search.addEventListener('input', () => {
