@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: condo-listings
+  namespace: condo-listings
+  labels:
+    app: condo-listings
+spec:
+  tls:
+  - hosts:
+    - myhousescraper.internal
+    secretName: condo-listings-tls
+  rules:
+  - host: myhousescraper.internal
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: condo-listings
+            port:
+              number: 80

@@ -24,6 +24,8 @@ data:
     - Shortcuts:
         - Homepage:
             - href: https://myhomepage.internal/
+        - Condo Listings:
+            - href: https://myhousescraper.internal/
         - Home Assistant:
             - href: http://10.20.0.167:8123/
         - Prometheus:

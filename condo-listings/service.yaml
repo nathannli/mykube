@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: condo-listings
+  namespace: condo-listings
+  labels:
+    app: condo-listings
+spec:
+  type: ClusterIP
+  selector:
+    app: condo-listings
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    protocol: TCP

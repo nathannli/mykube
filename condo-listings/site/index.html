@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>488 University Avenue · Condo listings</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="page-header">
+    <div class="wrap">
+      <p class="eyebrow">488 University Avenue · Toronto</p>
+      <h1>Condo listings</h1>
+      <p class="subtitle" id="summary">Loading listings…</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="toolbar" aria-label="Filters">
+      <div class="tabs" id="type-tabs" role="group" aria-label="Listing type">
+        <button type="button" class="tab is-active" data-type="all" aria-pressed="true">All <span class="tab-count" data-count="all"></span></button>
+        <button type="button" class="tab" data-type="sale" aria-pressed="false">For sale <span class="tab-count" data-count="sale"></span></button>
+        <button type="button" class="tab" data-type="rent" aria-pressed="false">For rent <span class="tab-count" data-count="rent"></span></button>
+      </div>
+      <label class="field field-search">
+        <span class="field-label">Search</span>
+        <input id="search" type="search" placeholder="Unit, address, or MLS#" autocomplete="off">
+      </label>
+      <label class="field">
+        <span class="field-label">Beds</span>
+        <select id="beds">
+          <option value="all">Any</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Sort</span>
+        <select id="sort">
+          <option value="price-desc">Price: high to low</option>
+          <option value="price-asc">Price: low to high</option>
+          <option value="beds-desc">Beds: most first</option>
+          <option value="area-desc">Area: largest first</option>
+          <option value="unit-asc">Unit: A to Z</option>
+        </select>
+      </label>
+    </section>
+
+    <p class="result-count" id="result-count" role="status"></p>
+    <section class="grid" id="listings" aria-label="Listings"></section>
+    <p class="empty" id="empty" hidden></p>
+  </main>
+
+  <footer class="page-footer">
+    <div class="wrap">Data from HouseSigma and condos.ca</div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

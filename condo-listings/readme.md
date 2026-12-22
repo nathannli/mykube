@@ -1,0 +1,49 @@
+# condo-listings
+
+Static website that shows the 488 University Avenue condo listings from `myhousescraper`. `nginx:1.30.9-alpine` serves the page, and a host folder holds the data.
+
+## layout
+
+- `site/`: page files (`index.html`, `style.css`, `app.js`), served at `/`.
+- `data/`: data files from the scraper, served at `/data/` (for example `data/488-university-both.json`).
+- `config-map.yaml`: nginx config. `/data/` has caching turned off so a new scrape shows at once.
+- `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5` and mounts two host folders read-only:
+  - `/home/nathan/git/mykube/condo-listings/site` -> `/srv/site`
+  - `/home/nathan/git/mykube/condo-listings/data` -> `/srv/data`
+- `deploy.sh`: creates the namespace, applies the YAML files, and restarts the pod.
+
+## data
+
+The site fetches `data/488-university-both.json`. It shows one card per MLS number and merges rows from HouseSigma and condos.ca. If the JSON is a snapshot object, it reads its `listings` field.
+
+The pod reads the data folder on `rpi5` (`/home/nathan/git/mykube/condo-listings/data`), not the checkout on the Mac. Point the scraper at the Mac checkout, for example:
+
+    uv run condo-scraper --source both \
+      --output ../mykube/condo-listings/data/488-university-both.json
+
+Then get the file to the Pi: copy it with `scp` or `rsync` into `/home/nathan/git/mykube/condo-listings/data/`, or commit and push `mykube`, then pull on the Pi. The host folder must exist on `rpi5` before the pod starts. No image rebuild or pod restart is needed to update the data or the page files.
+
+`data/488-university-both.json` is tracked in git and holds a seed copy of the 2026-12-21 scrape. If the scraper overwrites it, commit the new file or expect it in `git status`.
+
+## deploy
+
+Run on the Pi from the repo checkout:
+
+    ./condo-listings/deploy.sh
+
+Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myhousescraper.internal/`.
+
+## dns and tls
+
+- DNS: `myhousescraper.internal` is in `unbound/pi.conf` (A `10.20.0.167`, AAAA `fd10:20::167`). Apply the file to the Pi and reload unbound.
+- TLS: create a cert and secret before or after the first deploy:
+
+      cd condo-listings
+      mkcert myhousescraper.internal
+      kubectl get namespace condo-listings || kubectl create namespace condo-listings
+      kubectl -n condo-listings create secret tls condo-listings-tls \
+        --cert=myhousescraper.internal.pem --key=myhousescraper.internal-key.pem \
+        --dry-run=client -o yaml > tls-secret.yaml
+      ./deploy.sh
+
+`tls-secret.yaml` and `*.pem` are gitignored. Without the secret, Traefik uses its default self-signed certificate.

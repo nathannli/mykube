@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: condo-listings-nginx
+  namespace: condo-listings
+  labels:
+    app: condo-listings
+data:
+  default.conf: |
+    server {
+        listen 80;
+        listen [::]:80;
+        server_name _;
+
+        root /srv/site;
+        index index.html;
+
+        location / {
+            try_files $uri $uri/ =404;
+            add_header Cache-Control "no-cache";
+        }
+
+        location /data/ {
+            alias /srv/data/;
+            add_header Cache-Control "no-store";
+            autoindex off;
+        }
+    }
