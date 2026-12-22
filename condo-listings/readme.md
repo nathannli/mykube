@@ -1,24 +1,23 @@
 # condo-listings
 
-Static website that shows the 488 University Avenue condo listings and their price trend from `myhousescraper`. `nginx:1.30.9-alpine` serves the page, and a host folder holds the data.
+Website that shows the 488 University Avenue condo listings and their price trend from `myhousescraper`. A small Flask app (`nathannnli/condolistings`) serves the page and reads listings and trends from the `housescraper` Postgres database on `rpi5`.
 
 ## layout
 
-- `site/`: page files (`index.html`, `style.css`, `app.js`), served at `/`.
-- `data/`: data files from the scraper, served at `/data/` (for example `data/488-university-both.json` and `data/price-trend.json`).
-- `config-map.yaml`: nginx config. `/data/` has caching turned off so a new scrape shows at once.
-- `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5` and mounts two host folders read-only:
-  - `/home/nathan/git/mykube/condo-listings/site` -> `/srv/site`
-  - `/home/nathan/git/mykube/condo-listings/data` -> `/srv/data`
-- `deploy.sh`: creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
+- `site/`: page files (`index.html`, `style.css`, `app.js`). The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/condo-listings/site`.
+- `app/`: Flask server (`server.py`), `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`.
+- `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5`.
+- `deploy.sh`: creates the namespace, applies the YAML files in this folder, removes the old nginx ConfigMap, and restarts the pod. It works from any folder.
 
 ## data
 
-The site fetches `data/488-university-both.json` and `data/price-trend.json`. It shows one card per MLS number and merges rows from HouseSigma and condos.ca. If the JSON is a snapshot object, it reads its `listings` field.
+The page fetches two JSON endpoints from the Flask app:
 
-HouseSigma rows include `price_history`. Listings with price changes hold the initial `Listed` price and each later `Price change` row. Listings without changes hold one `Listed` entry from the listing history table. The page uses this for the Price trend panel at the top and the line under each price. Entries run oldest first and hold `date`, `price`, `change`, and `event`.
+- `GET /api/listings`: returns `{captured_at, source, building, listing_type, listings}` for the latest snapshot of building `488 University Avenue` with listing type `both`. The server prefers the latest snapshot with source `both`; if none exists, it uses the latest snapshot for the building. Each listing has the same fields the scraper writes, including `price_history`.
+- `GET /api/price-trend`: returns `{source, building, listing_type, points}` from `condo_price_trends` for the same source, building, and listing type. Each point is the stored `payload` with `date`, `captured_at`, `listings`, `sale`, and `rent`.
+- `GET /healthz`: checks the database connection.
 
-`price-trend.json` holds one point per UTC day with the sale and rent count and median asking price (or monthly rent) from saved scrapes. Each point also has `listings`: one deduped row per active listing with `key`, `listing_type`, `mls_number`, `address`, `beds`, `parking`, `area` (exact sqft when a source has it), and numeric `price`. The scraper writes it next to its `--output` file on each saved snapshot.
+The scraper writes to Postgres by default, so a new scrape appears on the site without copying files. The site shows one card per MLS number and merges rows from HouseSigma and condos.ca. HouseSigma rows include `price_history`. Listings with price changes hold the initial `Listed` price and each later `Price change` row. Listings without changes hold one `Listed` entry from the listing history table. The page uses this for the Price trend panel at the top and the line under each price. Entries run oldest first and hold `date`, `price`, `change`, and `event`.
 
 ### trend filters and removals
 
@@ -27,24 +26,27 @@ The Price trend panel has its own controls. They change the trend calculation on
 - **Bedrooms**, **Parking spots**, and **Total sqft** filter which listings count. Bedroom and parking chips can each be turned on or off. The sqft fields take a minimum and a maximum; a range like `600-699 ft²` counts if it overlaps the selected range.
 - **Properties in trend** lists every listing in the active type tab. Each row shows bedrooms, parking, sqft, price, and MLS#. Use **Remove** to drop that property from the trend, or **Add back** to include it again.
 - Removed properties are saved in the browser (`localStorage`) so they stay removed after a reload. **Restore removed** adds all of them back. **Reset filters** clears the bedroom, parking, and sqft filters.
-- Filters and removals affect all trend results: median asking price, price cut/raise counts, latest change, event list, and the Tracked scrapes line. The Tracked scrapes line needs the per-listing rows in `price-trend.json`; an older file without `listings` still shows unfiltered medians until a new scrape replaces it.
+- Filters and removals affect all trend results: median asking price, price cut/raise counts, latest change, event list, and the Tracked scrapes line. The Tracked scrapes line reads the per-listing rows in `condo_price_trends.payload`; an older point without `listings` still shows unfiltered medians until a new scrape replaces it.
 
-The pod reads the data folder on `rpi5` (`/home/nathan/git/mykube/condo-listings/data`), not the checkout on the Mac. Point the scraper at the Mac checkout, for example:
+## database secret
 
-    uv run condo-scraper --source both \
-      --output ../mykube/condo-listings/data/488-university-both.json
+The pod reads `CONDO_DATABASE_URL` from the secret `condo-listings-secrets` in namespace `condo-listings`. The secret is not in git. Create or update it on `rpi5` from the value in Bao. Run these commands on the Mac, which has the `bao-get` helper:
 
-This also updates `../mykube/condo-listings/data/price-trend.json`. Then get the files to the Pi: copy them with `scp` or `rsync` into `/home/nathan/git/mykube/condo-listings/data/`, or commit and push `mykube`, then pull on the Pi. The host folder must exist on `rpi5` before the pod starts. No image rebuild or pod restart is needed to update the data or the page files.
+    export CONDO_DATABASE_URL="$(bao-get housescraper/CONDO_DATABASE_URL)"
+    printf '%s' "$CONDO_DATABASE_URL" | ssh rpi5 'export KUBECONFIG=$HOME/.kube/config; kubectl -n condo-listings create secret generic condo-listings-secrets --from-file=CONDO_DATABASE_URL=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -'
 
-`data/488-university-both.json` and `data/price-trend.json` are tracked in git and hold seed copies of the 2026-12-22 scrape. If the scraper overwrites them, commit the new files or expect them in `git status`.
+## build and deploy
 
-## deploy
+Build and push the Flask image when `app/` changes:
 
-Run on rpi5 from the repo checkout:
+    cd app
+    ./dockerbuild.sh v1
+
+The tag must match `image` in `deployment.yaml`. Get the updated files to `rpi5` (commit and pull, or copy them), then run on `rpi5` from the repo checkout:
 
     ./condo-listings/deploy.sh
 
-Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myhousescraper.internal/`.
+Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myhousescraper.internal/`. Changes to `site/` show up without a restart because the folder is mounted from `rpi5`.
 
 ## dns and tls
 

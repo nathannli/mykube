@@ -1,5 +1,5 @@
-const DATA_URL = 'data/488-university-both.json';
-const TREND_URL = 'data/price-trend.json';
+const DATA_URL = 'api/listings';
+const TREND_URL = 'api/price-trend';
 const TREND_EXCLUDED_KEY = 'condo-listings:trend-excluded';
 
 const SOURCE_LABELS = {
@@ -744,7 +744,7 @@ function render() {
   if (!visible.length) {
     els.empty.textContent = groups.length
       ? 'No listings match these filters.'
-      : `No listings found in ${DATA_URL}.`;
+      : 'No listings found.';
   }
   els.count.textContent = `Showing ${visible.length} of ${groups.length} listing${groups.length === 1 ? '' : 's'}`;
 }
@@ -784,7 +784,7 @@ function showLoadError(error) {
   els.summary.textContent = 'Listings could not be loaded.';
   els.count.textContent = '';
   els.empty.hidden = false;
-  els.empty.textContent = `Could not load ${DATA_URL} (${error.message}). Check that the data file exists.`;
+  els.empty.textContent = `Could not load listings (${error.message}). Try again later.`;
 }
 
 async function load() {

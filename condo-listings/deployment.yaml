@@ -20,11 +20,11 @@ spec:
         kubernetes.io/hostname: rpi5
       containers:
       - name: condo-listings
-        image: nginx:1.30.9-alpine
+        image: nathannnli/condolistings:v1
         imagePullPolicy: Always
         ports:
         - name: http
-          containerPort: 80
+          containerPort: 8000
           protocol: TCP
         readinessProbe:
           httpGet:
@@ -40,32 +40,26 @@ spec:
           initialDelaySeconds: 10
           periodSeconds: 30
           timeoutSeconds: 2
+        env:
+        - name: CONDO_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: condo-listings-secrets
+              key: CONDO_DATABASE_URL
+        - name: SITE_DIR
+          value: /srv/site
         resources:
           requests:
             cpu: 10m
-            memory: 32Mi
-          limits:
             memory: 64Mi
+          limits:
+            memory: 128Mi
         volumeMounts:
         - name: site
           mountPath: /srv/site
-          readOnly: true
-        - name: data
-          mountPath: /srv/data
-          readOnly: true
-        - name: nginx-config
-          mountPath: /etc/nginx/conf.d/default.conf
-          subPath: default.conf
           readOnly: true
       volumes:
       - name: site
         hostPath:
           path: /home/nathan/git/mykube/condo-listings/site
           type: Directory
-      - name: data
-        hostPath:
-          path: /home/nathan/git/mykube/condo-listings/data
-          type: Directory
-      - name: nginx-config
-        configMap:
-          name: condo-listings-nginx
