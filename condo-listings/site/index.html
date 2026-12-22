@@ -21,13 +21,47 @@
         <h2 id="trend-title">Price trend</h2>
         <p class="trend-sub" id="trend-sub"></p>
       </div>
+
+      <div class="trend-filters" id="trend-filters" aria-label="Trend filters">
+        <p class="trend-filter-scope">Trend only: these controls change this panel. The listing cards below use their own search, beds, and sort controls.</p>
+        <div class="trend-filter">
+          <span class="trend-filter-label">Bedrooms</span>
+          <div class="chip-row" id="trend-beds" role="group" aria-label="Bedrooms in trend"></div>
+        </div>
+        <div class="trend-filter">
+          <span class="trend-filter-label">Parking spots</span>
+          <div class="chip-row" id="trend-parking" role="group" aria-label="Parking spots in trend"></div>
+        </div>
+        <div class="trend-filter">
+          <span class="trend-filter-label">Total sqft</span>
+          <div class="sqft-range">
+            <input id="trend-sqft-min" type="number" min="0" step="50" inputmode="numeric" placeholder="Min" aria-label="Minimum total square feet">
+            <span class="sqft-sep">to</span>
+            <input id="trend-sqft-max" type="number" min="0" step="50" inputmode="numeric" placeholder="Max" aria-label="Maximum total square feet">
+          </div>
+        </div>
+        <button type="button" class="ghost-button" id="trend-reset" hidden>Reset filters</button>
+        <p class="trend-filter-warning" id="trend-sqft-warning" hidden>Total sqft minimum is greater than maximum.</p>
+      </div>
+
       <div class="trend-summary" id="trend-summary"></div>
       <div class="trend-track" id="trend-track"></div>
       <ol class="trend-list" id="trend-list"></ol>
       <p class="trend-empty" id="trend-empty" hidden></p>
+
+      <div class="trend-properties" id="trend-properties">
+        <div class="trend-properties-head">
+          <div>
+            <h3>Properties in trend</h3>
+            <p class="trend-properties-sub" id="trend-properties-sub"></p>
+          </div>
+          <button type="button" class="ghost-button" id="trend-restore" hidden>Restore removed</button>
+        </div>
+        <ul class="trend-property-list" id="trend-property-list"></ul>
+      </div>
     </section>
 
-    <section class="toolbar" aria-label="Filters">
+    <section class="toolbar" aria-label="Listing filters">
       <div class="tabs" id="type-tabs" role="group" aria-label="Listing type">
         <button type="button" class="tab is-active" data-type="all" aria-pressed="true">All <span class="tab-count" data-count="all"></span></button>
         <button type="button" class="tab" data-type="sale" aria-pressed="false">For sale <span class="tab-count" data-count="sale"></span></button>

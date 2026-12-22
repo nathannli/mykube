@@ -18,7 +18,16 @@ The site fetches `data/488-university-both.json` and `data/price-trend.json`. It
 
 HouseSigma rows include `price_history`. Listings with price changes hold the initial `Listed` price and each later `Price change` row. Listings without changes hold one `Listed` entry from the listing history table. The page uses this for the Price trend panel at the top and the line under each price. Entries run oldest first and hold `date`, `price`, `change`, and `event`.
 
-`price-trend.json` holds one point per UTC day with the sale and rent count and median asking price (or monthly rent) from saved scrapes. The scraper writes it next to its `--output` file on each saved snapshot.
+`price-trend.json` holds one point per UTC day with the sale and rent count and median asking price (or monthly rent) from saved scrapes. Each point also has `listings`: one deduped row per active listing with `key`, `listing_type`, `mls_number`, `address`, `beds`, `parking`, `area` (exact sqft when a source has it), and numeric `price`. The scraper writes it next to its `--output` file on each saved snapshot.
+
+### trend filters and removals
+
+The Price trend panel has its own controls. They change the trend calculation only, not the listing cards below.
+
+- **Bedrooms**, **Parking spots**, and **Total sqft** filter which listings count. Bedroom and parking chips can each be turned on or off. The sqft fields take a minimum and a maximum; a range like `600-699 ft²` counts if it overlaps the selected range.
+- **Properties in trend** lists every listing in the active type tab. Each row shows bedrooms, parking, sqft, price, and MLS#. Use **Remove** to drop that property from the trend, or **Add back** to include it again.
+- Removed properties are saved in the browser (`localStorage`) so they stay removed after a reload. **Restore removed** adds all of them back. **Reset filters** clears the bedroom, parking, and sqft filters.
+- Filters and removals affect all trend results: median asking price, price cut/raise counts, latest change, event list, and the Tracked scrapes line. The Tracked scrapes line needs the per-listing rows in `price-trend.json`; an older file without `listings` still shows unfiltered medians until a new scrape replaces it.
 
 The pod reads the data folder on `rpi5` (`/home/nathan/git/mykube/condo-listings/data`), not the checkout on the Mac. Point the scraper at the Mac checkout, for example:
 

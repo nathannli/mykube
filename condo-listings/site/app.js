@@ -1,5 +1,6 @@
 const DATA_URL = 'data/488-university-both.json';
 const TREND_URL = 'data/price-trend.json';
+const TREND_EXCLUDED_KEY = 'condo-listings:trend-excluded';
 
 const SOURCE_LABELS = {
   housesigma: 'HouseSigma',
@@ -11,6 +12,11 @@ const state = {
   query: '',
   beds: 'all',
   sort: 'price-desc',
+  trendBeds: new Set(),
+  trendParking: new Set(),
+  trendSqftMin: null,
+  trendSqftMax: null,
+  trendExcluded: loadExcludedKeys(),
 };
 
 const els = {
@@ -24,14 +30,43 @@ const els = {
   empty: document.getElementById('empty'),
   trend: document.getElementById('price-trend'),
   trendSub: document.getElementById('trend-sub'),
+  trendBeds: document.getElementById('trend-beds'),
+  trendParking: document.getElementById('trend-parking'),
+  trendSqftMin: document.getElementById('trend-sqft-min'),
+  trendSqftMax: document.getElementById('trend-sqft-max'),
+  trendSqftWarning: document.getElementById('trend-sqft-warning'),
+  trendReset: document.getElementById('trend-reset'),
   trendSummary: document.getElementById('trend-summary'),
   trendTrack: document.getElementById('trend-track'),
   trendList: document.getElementById('trend-list'),
   trendEmpty: document.getElementById('trend-empty'),
+  trendPropertiesSub: document.getElementById('trend-properties-sub'),
+  trendRestore: document.getElementById('trend-restore'),
+  trendPropertyList: document.getElementById('trend-property-list'),
 };
 
 let groups = [];
 let trackedTrend = null;
+let trendBedValues = [];
+let trendParkingValues = [];
+
+function loadExcludedKeys() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TREND_EXCLUDED_KEY) || '[]');
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((key) => typeof key === 'string' && key));
+  } catch (error) {
+    return new Set();
+  }
+}
+
+function saveExcludedKeys() {
+  try {
+    localStorage.setItem(TREND_EXCLUDED_KEY, JSON.stringify([...state.trendExcluded]));
+  } catch (error) {
+    // Storage can be blocked or full. The removal still works for this page.
+  }
+}
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -55,13 +90,16 @@ function parsePrice(value) {
 
 const EXACT_AREA_RE = /^\s*\d[\d,]*(?:\.\d+)?\s*(?:sq\.?\s*ft|sqft|sf)\s*$/i;
 
-function parseArea(value) {
+function parseAreaRange(value) {
   const cleaned = String(value ?? '').replace(/,/g, '').toLowerCase();
   const numbers = [];
   for (const match of cleaned.matchAll(/(\d+(?:\.\d+)?)\s*(k?)/g)) {
     numbers.push(Number(match[1]) * (match[2] === 'k' ? 1000 : 1));
   }
-  return numbers.length ? Math.max(...numbers) : null;
+  if (!numbers.length) return null;
+  const low = Math.min(...numbers);
+  const high = Math.max(...numbers);
+  return { low, high };
 }
 
 function bedScore(value) {
@@ -72,6 +110,19 @@ function bedScore(value) {
 
 function cleanAddress(value) {
   return String(value ?? '').split(',')[0].replace(/\s+/g, ' ').trim();
+}
+
+function normalizeUrlBase(value) {
+  return String(value ?? '').split('?')[0].replace(/\/+$/, '').toLowerCase();
+}
+
+function groupKeyFor(listingType, mls, url, address) {
+  const cleanMls = String(mls ?? '').trim().toUpperCase();
+  if (cleanMls) return `${listingType}:${cleanMls}`;
+  const baseUrl = normalizeUrlBase(url);
+  if (baseUrl) return `${listingType}:${baseUrl}`;
+  const clean = String(address ?? '').split(',')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+  return `${listingType}:addr:${clean}`;
 }
 
 function typeMeta(type) {
@@ -113,7 +164,6 @@ function normalizeListing(raw) {
     parking: String(raw.parking ?? '').trim(),
     area,
     exactArea: EXACT_AREA_RE.test(area),
-    areaValue: parseArea(area),
     maintenanceFee: String(raw.maintenance_fee ?? '').trim(),
     priceHistory: normalizeHistory(raw.price_history),
   };
@@ -152,6 +202,8 @@ function buildGroup(items) {
     seenSources.add(item.source);
     sources.push({ label: item.sourceLabel, url: item.url });
   }
+  const area = areaItem ? areaItem.area : '';
+  const areaRange = parseAreaRange(area);
   const group = {
     listingType: primary.listingType || first('listingType'),
     mls: primary.mls || first('mls'),
@@ -161,13 +213,16 @@ function buildGroup(items) {
     beds: primary.beds || first('beds'),
     baths: primary.baths || first('baths'),
     parking: primary.parking || first('parking'),
-    area: areaItem ? areaItem.area : '',
-    areaValue: areaItem ? areaItem.areaValue : null,
+    area,
+    areaRange,
+    areaValue: areaRange ? areaRange.high : null,
     maintenanceFee: primary.maintenanceFee || first('maintenanceFee'),
     sources,
     priceHistory,
     priceChanges,
   };
+  const fallbackUrl = items.map((item) => item.url).find(Boolean) || '';
+  group.key = groupKeyFor(group.listingType, group.mls, primary.url || fallbackUrl, group.address);
   group.bedValue = bedScore(group.beds);
   group.searchText = [group.address, group.mls, ...items.map((item) => `${item.title} ${item.sourceLabel} ${item.source}`)]
     .join(' ')
@@ -215,34 +270,127 @@ function median(values) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-function collectPriceChanges(types) {
-  return groups
-    .filter((group) => !types || types.includes(group.listingType))
+function bedCategory(group) {
+  return String(group?.beds ?? '').trim() || 'Unknown';
+}
+
+function parkingCategoryValue(value) {
+  const match = String(value ?? '').match(/\d+/);
+  if (!match) return 'Unknown';
+  const spots = Number(match[0]);
+  return spots >= 2 ? '2+' : String(spots);
+}
+
+function parkingCategory(group) {
+  return parkingCategoryValue(group?.parking);
+}
+
+function bedCategoryOrder(value) {
+  if (value === 'Unknown') return Infinity;
+  const score = bedScore(value);
+  return score < 0 ? Infinity : score;
+}
+
+function parkingCategoryOrder(value) {
+  if (value === 'Unknown') return Infinity;
+  return value === '2+' ? 2 : Number(value);
+}
+
+function compareBedCategories(a, b) {
+  const ao = bedCategoryOrder(a);
+  const bo = bedCategoryOrder(b);
+  if (ao !== bo) return ao < bo ? -1 : 1;
+  return a.localeCompare(b);
+}
+
+function compareParkingCategories(a, b) {
+  const ao = parkingCategoryOrder(a);
+  const bo = parkingCategoryOrder(b);
+  if (ao !== bo) return ao < bo ? -1 : 1;
+  return a.localeCompare(b);
+}
+
+function sqftRangeInvalid() {
+  return state.trendSqftMin !== null && state.trendSqftMax !== null && state.trendSqftMin > state.trendSqftMax;
+}
+
+function categorySelected(category, options, selected) {
+  if (options.includes(category)) return selected.has(category);
+  return selected.size === options.length;
+}
+
+function sqftExclusionReason(range) {
+  if (state.trendSqftMin === null && state.trendSqftMax === null) return '';
+  if (sqftRangeInvalid()) return 'Invalid sqft range';
+  if (!range) return 'No sqft data';
+  if (state.trendSqftMin !== null && range.high < state.trendSqftMin) return 'Below sqft filter';
+  if (state.trendSqftMax !== null && range.low > state.trendSqftMax) return 'Above sqft filter';
+  return '';
+}
+
+function trendExclusionReason(group) {
+  if (state.trendExcluded.has(group.key)) return 'Removed from trend';
+  if (!state.trendBeds.has(bedCategory(group))) return 'Bedrooms not selected';
+  if (!state.trendParking.has(parkingCategory(group))) return 'Parking not selected';
+  return sqftExclusionReason(group.areaRange);
+}
+
+function trackedListingExcluded(listing) {
+  if (state.trendExcluded.has(String(listing.key || ''))) return true;
+  const bed = String(listing.beds ?? '').trim() || 'Unknown';
+  if (!categorySelected(bed, trendBedValues, state.trendBeds)) return true;
+  if (!categorySelected(parkingCategoryValue(listing.parking), trendParkingValues, state.trendParking)) return true;
+  return Boolean(sqftExclusionReason(parseAreaRange(listing.area)));
+}
+
+function hasTrendFilters() {
+  return state.trendBeds.size !== trendBedValues.length
+    || state.trendParking.size !== trendParkingValues.length
+    || state.trendSqftMin !== null
+    || state.trendSqftMax !== null;
+}
+
+function isTrendNarrowed() {
+  return hasTrendFilters() || state.trendExcluded.size > 0;
+}
+
+function collectPriceChanges(items) {
+  return items
     .flatMap((group) => group.priceChanges.map((change) => ({ ...change, group })))
     .sort((a, b) => b.date.localeCompare(a.date) || a.group.address.localeCompare(b.group.address));
 }
 
-function renderTrendCard(type) {
+function renderTrendCard(type, tabGroups) {
   const meta = typeMeta(type);
-  const items = groups.filter((group) => group.listingType === type);
+  const typeGroups = tabGroups.filter((group) => group.listingType === type);
+  const items = typeGroups.filter((group) => !trendExclusionReason(group));
   const medianValue = median(items.map((group) => group.priceValue));
-  const changes = collectPriceChanges([type]);
+  const changes = collectPriceChanges(items);
   const cuts = changes.filter((change) => change.diff < 0).length;
   const raises = changes.filter((change) => change.diff > 0).length;
   const latest = changes[0] || null;
-  const notes = [];
-  if (cuts) notes.push(`${cuts} price cut${cuts === 1 ? '' : 's'}`);
-  if (raises) notes.push(`${raises} price increase${raises === 1 ? '' : 's'}`);
+  const countText = items.length === typeGroups.length
+    ? `${items.length} listing${items.length === 1 ? '' : 's'}`
+    : `${items.length} of ${typeGroups.length} listings`;
+  let note;
+  if (!items.length) {
+    note = typeGroups.length ? 'No listings match the trend filters' : 'No listings';
+  } else {
+    const notes = [];
+    if (cuts) notes.push(`${cuts} price cut${cuts === 1 ? '' : 's'}`);
+    if (raises) notes.push(`${raises} price increase${raises === 1 ? '' : 's'}`);
+    note = notes.length ? notes.join(' · ') : 'No price changes on included listings';
+  }
   const medianText = medianValue === null
     ? '—'
     : `${displayPrice(medianValue)}${type === 'rent' ? '/mo' : ''}`;
   return el('article', { class: 'trend-card' },
     el('div', { class: 'trend-card-top' },
       el('span', { class: meta.badgeClass }, meta.label),
-      el('span', { class: 'trend-count' }, `${items.length} listing${items.length === 1 ? '' : 's'}`),
+      el('span', { class: 'trend-count' }, countText),
     ),
     el('p', { class: 'trend-median' }, 'Median asking ', el('strong', {}, medianText)),
-    el('p', { class: 'trend-note' }, notes.length ? notes.join(' · ') : 'No price changes on current listings'),
+    el('p', { class: 'trend-note' }, note),
     latest
       ? el('p', { class: 'trend-latest' },
           `Latest: ${latest.group.address} `,
@@ -253,13 +401,7 @@ function renderTrendCard(type) {
   );
 }
 
-function renderTrackedTrend(types) {
-  if (!els.trendTrack) return;
-  const points = Array.isArray(trackedTrend?.points) ? trackedTrend.points : [];
-  if (!points.length) {
-    els.trendTrack.replaceChildren();
-    return;
-  }
+function renderTrackedAggregates(points, types) {
   const first = points[0];
   const latest = points[points.length - 1];
   const parts = [];
@@ -269,6 +411,9 @@ function renderTrackedTrend(types) {
     const label = type === 'sale' ? 'Sale' : 'Rent';
     const suffix = type === 'rent' ? '/mo' : '';
     const start = first[type];
+    const countText = Number.isFinite(current.count)
+      ? `${current.count} listing${current.count === 1 ? '' : 's'}; `
+      : '';
     let note = 'baseline';
     if (points.length > 1 && start && Number.isFinite(start.median_price)) {
       const diff = current.median_price - start.median_price;
@@ -277,12 +422,84 @@ function renderTrackedTrend(types) {
         ? `no change since ${formatDate(first.date)}`
         : `${changeText(diff, pct)} since ${formatDate(first.date)}`;
     }
-    parts.push(`${label} median ${displayPrice(current.median_price)}${suffix} (${note})`);
+    parts.push(`${label} median ${displayPrice(current.median_price)}${suffix} (${countText}${note})`);
+  }
+  if (!parts.length) {
+    els.trendTrack.replaceChildren();
+    return;
   }
   els.trendTrack.replaceChildren(
     el('p', { class: 'trend-track-title' },
       `Tracked scrapes · ${points.length} day${points.length === 1 ? '' : 's'} · latest ${formatDate(latest.date)}`,
     ),
+    el('p', { class: 'trend-track-detail' }, parts.join(' · ')),
+  );
+}
+
+function renderTrackedTrend(types) {
+  if (!els.trendTrack) return;
+  const rawPoints = Array.isArray(trackedTrend?.points) ? trackedTrend.points : [];
+  if (!rawPoints.length) {
+    els.trendTrack.replaceChildren();
+    return;
+  }
+  const narrowed = isTrendNarrowed();
+  const points = rawPoints.filter((point) => Array.isArray(point.listings));
+  if (!points.length) {
+    if (narrowed) {
+      els.trendTrack.replaceChildren(
+        el('p', { class: 'trend-track-title' }, 'Tracked scrapes'),
+        el('p', { class: 'trend-track-detail' }, 'This history has no per-listing data. Run a new scrape to filter it.'),
+      );
+      return;
+    }
+    renderTrackedAggregates(rawPoints, types);
+    return;
+  }
+  const computed = points.map((point) => {
+    const rows = point.listings.filter((listing) =>
+      types.includes(String(listing.listing_type || '').trim().toLowerCase())
+      && !trackedListingExcluded(listing),
+    );
+    const stats = {};
+    for (const type of types) {
+      const prices = rows
+        .filter((listing) => String(listing.listing_type || '').trim().toLowerCase() === type)
+        .map((listing) => (typeof listing.price === 'number' ? listing.price : parsePrice(listing.price)))
+        .filter((value) => value !== null && Number.isFinite(value));
+      stats[type] = { count: prices.length, median_price: median(prices) };
+    }
+    return { date: point.date, stats };
+  });
+  const first = computed[0];
+  const latest = computed[computed.length - 1];
+  const parts = [];
+  for (const type of types) {
+    const label = type === 'sale' ? 'Sale' : 'Rent';
+    const suffix = type === 'rent' ? '/mo' : '';
+    const current = latest.stats[type];
+    if (!current || !current.count || !Number.isFinite(current.median_price)) {
+      parts.push(`${label}: no listings match`);
+      continue;
+    }
+    const start = first.stats[type];
+    let note = 'baseline';
+    if (computed.length > 1 && start && start.count && Number.isFinite(start.median_price)) {
+      const diff = current.median_price - start.median_price;
+      const pct = start.median_price ? (diff / start.median_price) * 100 : null;
+      note = diff === 0
+        ? `no change since ${formatDate(first.date)}`
+        : `${changeText(diff, pct)} since ${formatDate(first.date)}`;
+    }
+    const listingWord = current.count === 1 ? 'listing' : 'listings';
+    parts.push(`${label} median ${displayPrice(current.median_price)}${suffix} (${current.count} ${listingWord}; ${note})`);
+  }
+  const titleParts = ['Tracked scrapes'];
+  if (narrowed) titleParts.push('filtered');
+  titleParts.push(`${computed.length} day${computed.length === 1 ? '' : 's'}`);
+  titleParts.push(`latest ${formatDate(latest.date)}`);
+  els.trendTrack.replaceChildren(
+    el('p', { class: 'trend-track-title' }, titleParts.join(' · ')),
     el('p', { class: 'trend-track-detail' }, parts.join(' · ')),
   );
 }
@@ -304,26 +521,156 @@ function renderTrendEvent(change) {
   );
 }
 
+function renderTrendProperty(group) {
+  const meta = typeMeta(group.listingType);
+  const reason = trendExclusionReason(group);
+  const removed = reason === 'Removed from trend';
+  const included = !reason;
+  const facts = [
+    group.beds ? `${group.beds} bed${group.beds === '1' ? '' : 's'}` : 'Beds n/a',
+    group.parking !== '' ? `${group.parking} parking` : 'Parking n/a',
+    group.area || 'Sqft n/a',
+  ];
+  if (group.mls) facts.push(group.mls);
+  let statusNode = null;
+  let buttonNode = null;
+  const removeButton = () => el('button', {
+    type: 'button',
+    class: 'trend-property-button',
+    'data-trend-action': 'remove',
+    'data-key': group.key,
+    'aria-label': `Remove ${group.address} from the trend`,
+  }, 'Remove');
+  if (removed) {
+    statusNode = el('span', { class: 'trend-property-status' }, 'Removed');
+    buttonNode = el('button', {
+      type: 'button',
+      class: 'trend-property-button',
+      'data-trend-action': 'restore',
+      'data-key': group.key,
+      'aria-label': `Add ${group.address} back to the trend`,
+    }, 'Add back');
+  } else if (included) {
+    buttonNode = removeButton();
+  } else {
+    statusNode = el('span', { class: 'trend-property-status' }, reason);
+    buttonNode = removeButton();
+  }
+  const classes = ['trend-property'];
+  if (removed) classes.push('is-removed');
+  else if (!included) classes.push('is-filtered');
+  return el('li', { class: classes.join(' ') },
+    el('div', { class: 'trend-property-main' },
+      el('span', { class: meta.badgeClass }, meta.label),
+      el('div', { class: 'trend-property-info' },
+        el('p', { class: 'trend-property-title' },
+          el('strong', {}, group.address),
+          el('span', { class: 'trend-property-price' }, displayPrice(group.price)),
+        ),
+        el('p', { class: 'trend-property-meta' }, facts.join(' · ')),
+      ),
+    ),
+    el('div', { class: 'trend-property-action' }, statusNode, buttonNode),
+  );
+}
+
+function renderTrendProperties(tabGroups, includedTab) {
+  if (!els.trendPropertiesSub || !els.trendPropertyList) return;
+  const total = tabGroups.length;
+  const removedCount = tabGroups.filter((group) => state.trendExcluded.has(group.key)).length;
+  let text = total
+    ? `${includedTab.length} of ${total} listing${total === 1 ? '' : 's'} counted in the trend`
+    : 'No listings in this tab';
+  if (removedCount) text += ` · ${removedCount} removed`;
+  els.trendPropertiesSub.textContent = text;
+  if (els.trendRestore) {
+    els.trendRestore.hidden = state.trendExcluded.size === 0;
+    els.trendRestore.textContent = `Restore all removed (${state.trendExcluded.size})`;
+    els.trendRestore.setAttribute('aria-label', 'Add all removed properties back to the trend');
+  }
+  const sorted = [...tabGroups].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true }));
+  if (!sorted.length) {
+    els.trendPropertyList.replaceChildren(el('li', { class: 'trend-property-empty' }, 'No listings in this tab.'));
+    return;
+  }
+  els.trendPropertyList.replaceChildren(...sorted.map(renderTrendProperty));
+}
+
+function fillChips(container, values) {
+  if (!container) return;
+  container.replaceChildren(
+    el('button', { type: 'button', class: 'chip', 'data-chip': 'all', 'aria-pressed': 'false' }, 'All'),
+    ...values.map((value) =>
+      el('button', { type: 'button', class: 'chip', 'data-chip': value, 'aria-pressed': 'false' }, value),
+    ),
+  );
+}
+
+function syncChipGroup(container, selected, values) {
+  if (!container) return;
+  const allSelected = values.length > 0 && selected.size === values.length;
+  for (const chip of container.querySelectorAll('button[data-chip]')) {
+    const value = chip.dataset.chip;
+    const active = value === 'all' ? allSelected : selected.has(value);
+    chip.classList.toggle('is-active', active);
+    chip.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function syncTrendFilterControls() {
+  syncChipGroup(els.trendBeds, state.trendBeds, trendBedValues);
+  syncChipGroup(els.trendParking, state.trendParking, trendParkingValues);
+  if (els.trendReset) els.trendReset.hidden = !hasTrendFilters();
+  const invalid = sqftRangeInvalid();
+  if (els.trendSqftWarning) els.trendSqftWarning.hidden = !invalid;
+  if (els.trendSqftMin) els.trendSqftMin.classList.toggle('is-invalid', invalid);
+  if (els.trendSqftMax) els.trendSqftMax.classList.toggle('is-invalid', invalid);
+}
+
+function setupTrendFilters() {
+  trendBedValues = [...new Set(groups.map(bedCategory))].sort(compareBedCategories);
+  trendParkingValues = [...new Set(groups.map(parkingCategory))].sort(compareParkingCategories);
+  state.trendBeds = new Set(trendBedValues);
+  state.trendParking = new Set(trendParkingValues);
+  state.trendSqftMin = null;
+  state.trendSqftMax = null;
+  fillChips(els.trendBeds, trendBedValues);
+  fillChips(els.trendParking, trendParkingValues);
+}
+
 function renderTrend() {
   if (!els.trend) return;
   els.trend.hidden = false;
   const types = state.type === 'all' ? ['sale', 'rent'] : [state.type];
-  const withHistory = groups.filter((group) => group.priceHistory.length).length;
-  const events = collectPriceChanges(types);
-  const sourceNote = withHistory
-    ? 'Source: HouseSigma listing history.'
-    : 'No price history in the current data yet.';
-  els.trendSub.textContent = `Asking-price changes on current listings. ${sourceNote}`;
-  els.trendSummary.replaceChildren(...types.map(renderTrendCard));
+  const tabGroups = groups.filter((group) => types.includes(group.listingType));
+  const includedTab = tabGroups.filter((group) => !trendExclusionReason(group));
+  const withHistory = includedTab.some((group) => group.priceHistory.length > 0);
+  const scopeNote = tabGroups.length
+    ? `Based on ${includedTab.length} of ${tabGroups.length} listings.`
+    : 'No listings in this tab.';
+  const historyNote = !includedTab.length
+    ? (tabGroups.length ? 'No listings match the current trend filters.' : '')
+    : withHistory
+      ? 'Source: HouseSigma listing history.'
+      : 'No price history for the included listings.';
+  els.trendSub.textContent = [scopeNote, historyNote].filter(Boolean).join(' ');
+  els.trendSummary.replaceChildren(...types.map((type) => renderTrendCard(type, tabGroups)));
   renderTrackedTrend(types);
+  const events = collectPriceChanges(includedTab);
   els.trendList.replaceChildren(...events.map(renderTrendEvent));
   els.trendList.hidden = events.length === 0;
   els.trendEmpty.hidden = events.length > 0;
   if (!events.length) {
-    els.trendEmpty.textContent = withHistory
-      ? 'No price changes on current listings since they were listed.'
-      : 'No price history in the current data yet.';
+    els.trendEmpty.textContent = !tabGroups.length
+      ? 'No listings in this tab.'
+      : includedTab.length === 0
+        ? 'No listings match these trend filters.'
+        : withHistory
+          ? 'No price changes on included listings since they were listed.'
+          : 'No price history for the included listings.';
   }
+  renderTrendProperties(tabGroups, includedTab);
+  syncTrendFilterControls();
 }
 
 function renderCard(group) {
@@ -354,8 +701,12 @@ function renderCard(group) {
       `Listed ${displayPrice(first.price)} on ${formatDate(first.date)}`,
     );
   }
+  const removedFromTrend = state.trendExcluded.has(group.key);
   return el('article', { class: 'card' },
-    el('div', { class: 'card-top' }, el('span', { class: meta.badgeClass }, meta.label)),
+    el('div', { class: 'card-top' },
+      el('span', { class: meta.badgeClass }, meta.label),
+      removedFromTrend ? el('span', { class: 'card-removed' }, 'Removed from trend') : null,
+    ),
     el('p', { class: 'price' }, displayPrice(group.price)),
     trendLine,
     el('h2', { class: 'address' }, group.address),
@@ -472,6 +823,7 @@ async function load() {
     const updatedAt = scrapedTimes.length ? Math.max(...scrapedTimes) : Number.isFinite(capturedAt) ? capturedAt : NaN;
 
     setupFilters();
+    setupTrendFilters();
     updateSummary(updatedAt);
     renderTrend();
     render();
@@ -503,6 +855,80 @@ els.beds.addEventListener('change', () => {
 });
 els.sort.addEventListener('change', () => {
   state.sort = els.sort.value;
+  render();
+});
+
+els.trendBeds.addEventListener('click', (event) => {
+  const chip = event.target.closest('button[data-chip]');
+  if (!chip) return;
+  const value = chip.dataset.chip;
+  if (value === 'all') {
+    state.trendBeds = new Set(trendBedValues);
+  } else if (state.trendBeds.has(value)) {
+    state.trendBeds.delete(value);
+  } else {
+    state.trendBeds.add(value);
+  }
+  renderTrend();
+});
+
+els.trendParking.addEventListener('click', (event) => {
+  const chip = event.target.closest('button[data-chip]');
+  if (!chip) return;
+  const value = chip.dataset.chip;
+  if (value === 'all') {
+    state.trendParking = new Set(trendParkingValues);
+  } else if (state.trendParking.has(value)) {
+    state.trendParking.delete(value);
+  } else {
+    state.trendParking.add(value);
+  }
+  renderTrend();
+});
+
+function readSqftInput(input) {
+  if (!input) return null;
+  const text = input.value.trim();
+  if (!text) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function applySqftInputs() {
+  state.trendSqftMin = readSqftInput(els.trendSqftMin);
+  state.trendSqftMax = readSqftInput(els.trendSqftMax);
+  renderTrend();
+}
+
+els.trendSqftMin.addEventListener('input', applySqftInputs);
+els.trendSqftMax.addEventListener('input', applySqftInputs);
+
+els.trendReset.addEventListener('click', () => {
+  state.trendBeds = new Set(trendBedValues);
+  state.trendParking = new Set(trendParkingValues);
+  state.trendSqftMin = null;
+  state.trendSqftMax = null;
+  els.trendSqftMin.value = '';
+  els.trendSqftMax.value = '';
+  renderTrend();
+});
+
+els.trendRestore.addEventListener('click', () => {
+  state.trendExcluded.clear();
+  saveExcludedKeys();
+  renderTrend();
+  render();
+});
+
+els.trendPropertyList.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-trend-action]');
+  if (!button) return;
+  const key = button.dataset.key;
+  if (!key) return;
+  if (button.dataset.trendAction === 'remove') state.trendExcluded.add(key);
+  else state.trendExcluded.delete(key);
+  saveExcludedKeys();
+  renderTrend();
   render();
 });
 
