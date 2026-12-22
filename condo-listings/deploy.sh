@@ -1,6 +1,10 @@
 #! /bin/bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
 # create namespace if not exist
-kubectl get namespace condo-listings || kubectl create namespace condo-listings
+kubectl get namespace condo-listings >/dev/null 2>&1 || kubectl create namespace condo-listings
 
 # deploy
 kubectl apply -f ./

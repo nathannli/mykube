@@ -10,7 +10,7 @@ Static website that shows the 488 University Avenue condo listings from `myhouse
 - `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5` and mounts two host folders read-only:
   - `/home/nathan/git/mykube/condo-listings/site` -> `/srv/site`
   - `/home/nathan/git/mykube/condo-listings/data` -> `/srv/data`
-- `deploy.sh`: creates the namespace, applies the YAML files, and restarts the pod.
+- `deploy.sh`: creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
 
 ## data
 
@@ -27,7 +27,7 @@ Then get the file to the Pi: copy it with `scp` or `rsync` into `/home/nathan/gi
 
 ## deploy
 
-Run on the Pi from the repo checkout:
+Run on rpi5 from the repo checkout:
 
     ./condo-listings/deploy.sh
 
@@ -35,8 +35,14 @@ Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmark
 
 ## dns and tls
 
-- DNS: `myhousescraper.internal` is in `unbound/pi.conf` (A `10.20.0.167`, AAAA `fd10:20::167`). Apply the file to the Pi and reload unbound.
-- TLS: create a cert and secret before or after the first deploy:
+- DNS: `myhousescraper.internal` is in `unbound/pi.conf` (A `10.20.0.167`, AAAA `fd10:20::167`). Unbound runs on rpi4 (`10.20.0.203`), not on the site host rpi5. Copy the file to rpi4, check it, and restart unbound:
+
+      scp unbound/pi.conf rpi4:/tmp/pi.conf
+      ssh rpi4 'cp /etc/unbound/unbound.conf.d/pi.conf ~/pi.conf.bak'
+      ssh rpi4 'sudo install -m 644 /tmp/pi.conf /etc/unbound/unbound.conf.d/pi.conf && \
+        unbound-checkconf && sudo systemctl restart unbound'
+
+- TLS: the certificate lives on rpi5 and is made with the rpi5 `mkcert` root CA. The client Mac or browser must trust that CA (on rpi5 it is `~/.local/share/mkcert/rootCA.pem`). Create a cert and secret on rpi5 before or after the first deploy:
 
       cd condo-listings
       mkcert myhousescraper.internal
@@ -46,4 +52,4 @@ Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmark
         --dry-run=client -o yaml > tls-secret.yaml
       ./deploy.sh
 
-`tls-secret.yaml` and `*.pem` are gitignored. Without the secret, Traefik uses its default self-signed certificate.
+`tls-secret.yaml` and `*.pem` are gitignored and exist only on rpi5. A rebuilt Pi needs a new cert. Without the secret, Traefik uses its default self-signed certificate.
