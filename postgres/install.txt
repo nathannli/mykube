@@ -7,7 +7,7 @@ then
 install and setup via apt
 modify pg_hba.conf
 
-`sudo apt install postgresql-18`
+`sudo apt install postgresql-19`
 
 
 then
