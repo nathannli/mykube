@@ -19,12 +19,12 @@ The page fetches two JSON endpoints from the Flask app:
 
 The scraper writes to Postgres by default, so a new scrape appears on the site without copying files. The site shows one card per MLS number and merges rows from HouseSigma and condos.ca. HouseSigma rows include `price_history`. Listings with price changes hold the initial `Listed` price and each later `Price change` row. Listings without changes hold one `Listed` entry from the listing history table. The page uses this for the Price trend panel at the top and the line under each price. Entries run oldest first and hold `date`, `price`, `change`, and `event`.
 
-### trend filters and removals
+### filters and removals
 
-The Price trend panel has its own controls. They change the trend calculation only, not the listing cards below.
+The filter bar at the top of the page applies to both the Price trend panel and the listing cards below. Search and Sort affect only the listing cards.
 
-- **Bedrooms**, **Parking spots**, and **Total sqft** filter which listings count. Bedroom and parking chips can each be turned on or off. The sqft fields take a minimum and a maximum; a range like `600-699 ft²` counts if it overlaps the selected range.
-- **Properties in trend** lists every listing in the active type tab. Each row shows bedrooms, parking, sqft, price, and MLS#. Use **Remove** to drop that property from the trend, or **Add back** to include it again.
+- **Bedrooms**, **Parking spots**, and **Total sqft** filter which listings count in the trend and which listing cards are shown. Bedroom and parking chips can each be turned on or off. The sqft fields take a minimum and a maximum; a range like `600-699 ft²` counts if it overlaps the selected range.
+- **Properties in trend** lists the listings counted in the trend in the active type tab. Listings excluded by the top filters are hidden from this list. Each row shows bedrooms, parking, sqft, price, and MLS#. Use **Remove** to drop that property from the trend, or **Add back** to include it again.
 - Removed properties are saved in the browser (`localStorage`) so they stay removed after a reload. **Restore removed** adds all of them back. **Reset filters** clears the bedroom, parking, and sqft filters.
 - Filters and removals affect all trend results: median asking price, price cut/raise counts, latest change, event list, and the Tracked scrapes line. The Tracked scrapes line reads the per-listing rows in `condo_price_trends.payload`; an older point without `listings` still shows unfiltered medians until a new scrape replaces it.
 

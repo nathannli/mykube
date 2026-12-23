@@ -10,7 +10,6 @@ const SOURCE_LABELS = {
 const state = {
   type: 'all',
   query: '',
-  beds: 'all',
   sort: 'price-desc',
   trendBeds: new Set(),
   trendParking: new Set(),
@@ -23,12 +22,12 @@ const els = {
   summary: document.getElementById('summary'),
   tabs: document.getElementById('type-tabs'),
   search: document.getElementById('search'),
-  beds: document.getElementById('beds'),
   sort: document.getElementById('sort'),
   count: document.getElementById('result-count'),
   listings: document.getElementById('listings'),
   empty: document.getElementById('empty'),
   trend: document.getElementById('price-trend'),
+  trendFilters: document.getElementById('trend-filters'),
   trendSub: document.getElementById('trend-sub'),
   trendBeds: document.getElementById('trend-beds'),
   trendParking: document.getElementById('trend-parking'),
@@ -319,20 +318,23 @@ function categorySelected(category, options, selected) {
   return selected.size === options.length;
 }
 
-function sqftExclusionReason(range) {
-  if (state.trendSqftMin === null && state.trendSqftMax === null) return '';
-  if (sqftRangeInvalid()) return 'Invalid sqft range';
-  if (!range) return 'No sqft data';
-  if (state.trendSqftMin !== null && range.high < state.trendSqftMin) return 'Below sqft filter';
-  if (state.trendSqftMax !== null && range.low > state.trendSqftMax) return 'Above sqft filter';
-  return '';
+function sqftFilteredOut(range) {
+  if (state.trendSqftMin === null && state.trendSqftMax === null) return false;
+  if (sqftRangeInvalid()) return true;
+  if (!range) return true;
+  if (state.trendSqftMin !== null && range.high < state.trendSqftMin) return true;
+  if (state.trendSqftMax !== null && range.low > state.trendSqftMax) return true;
+  return false;
 }
 
-function trendExclusionReason(group) {
-  if (state.trendExcluded.has(group.key)) return 'Removed from trend';
-  if (!state.trendBeds.has(bedCategory(group))) return 'Bedrooms not selected';
-  if (!state.trendParking.has(parkingCategory(group))) return 'Parking not selected';
-  return sqftExclusionReason(group.areaRange);
+function trendFilterExcluded(group) {
+  if (!state.trendBeds.has(bedCategory(group))) return true;
+  if (!state.trendParking.has(parkingCategory(group))) return true;
+  return sqftFilteredOut(group.areaRange);
+}
+
+function trendExcluded(group) {
+  return state.trendExcluded.has(group.key) || trendFilterExcluded(group);
 }
 
 function trackedListingExcluded(listing) {
@@ -340,7 +342,7 @@ function trackedListingExcluded(listing) {
   const bed = String(listing.beds ?? '').trim() || 'Unknown';
   if (!categorySelected(bed, trendBedValues, state.trendBeds)) return true;
   if (!categorySelected(parkingCategoryValue(listing.parking), trendParkingValues, state.trendParking)) return true;
-  return Boolean(sqftExclusionReason(parseAreaRange(listing.area)));
+  return sqftFilteredOut(parseAreaRange(listing.area));
 }
 
 function hasTrendFilters() {
@@ -363,7 +365,7 @@ function collectPriceChanges(items) {
 function renderTrendCard(type, tabGroups) {
   const meta = typeMeta(type);
   const typeGroups = tabGroups.filter((group) => group.listingType === type);
-  const items = typeGroups.filter((group) => !trendExclusionReason(group));
+  const items = typeGroups.filter((group) => !trendExcluded(group));
   const medianValue = median(items.map((group) => group.priceValue));
   const changes = collectPriceChanges(items);
   const cuts = changes.filter((change) => change.diff < 0).length;
@@ -523,43 +525,29 @@ function renderTrendEvent(change) {
 
 function renderTrendProperty(group) {
   const meta = typeMeta(group.listingType);
-  const reason = trendExclusionReason(group);
-  const removed = reason === 'Removed from trend';
-  const included = !reason;
+  const removed = state.trendExcluded.has(group.key);
   const facts = [
     group.beds ? `${group.beds} bed${group.beds === '1' ? '' : 's'}` : 'Beds n/a',
     group.parking !== '' ? `${group.parking} parking` : 'Parking n/a',
     group.area || 'Sqft n/a',
   ];
   if (group.mls) facts.push(group.mls);
-  let statusNode = null;
-  let buttonNode = null;
-  const removeButton = () => el('button', {
-    type: 'button',
-    class: 'trend-property-button',
-    'data-trend-action': 'remove',
-    'data-key': group.key,
-    'aria-label': `Remove ${group.address} from the trend`,
-  }, 'Remove');
-  if (removed) {
-    statusNode = el('span', { class: 'trend-property-status' }, 'Removed');
-    buttonNode = el('button', {
-      type: 'button',
-      class: 'trend-property-button',
-      'data-trend-action': 'restore',
-      'data-key': group.key,
-      'aria-label': `Add ${group.address} back to the trend`,
-    }, 'Add back');
-  } else if (included) {
-    buttonNode = removeButton();
-  } else {
-    statusNode = el('span', { class: 'trend-property-status' }, reason);
-    buttonNode = removeButton();
-  }
-  const classes = ['trend-property'];
-  if (removed) classes.push('is-removed');
-  else if (!included) classes.push('is-filtered');
-  return el('li', { class: classes.join(' ') },
+  const buttonNode = removed
+    ? el('button', {
+        type: 'button',
+        class: 'trend-property-button',
+        'data-trend-action': 'restore',
+        'data-key': group.key,
+        'aria-label': `Add ${group.address} back to the trend`,
+      }, 'Add back')
+    : el('button', {
+        type: 'button',
+        class: 'trend-property-button',
+        'data-trend-action': 'remove',
+        'data-key': group.key,
+        'aria-label': `Remove ${group.address} from the trend`,
+      }, 'Remove');
+  return el('li', { class: `trend-property${removed ? ' is-removed' : ''}` },
     el('div', { class: 'trend-property-main' },
       el('span', { class: meta.badgeClass }, meta.label),
       el('div', { class: 'trend-property-info' },
@@ -570,14 +558,18 @@ function renderTrendProperty(group) {
         el('p', { class: 'trend-property-meta' }, facts.join(' · ')),
       ),
     ),
-    el('div', { class: 'trend-property-action' }, statusNode, buttonNode),
+    el('div', { class: 'trend-property-action' },
+      removed ? el('span', { class: 'trend-property-status' }, 'Removed') : null,
+      buttonNode,
+    ),
   );
 }
 
 function renderTrendProperties(tabGroups, includedTab) {
   if (!els.trendPropertiesSub || !els.trendPropertyList) return;
   const total = tabGroups.length;
-  const removedCount = tabGroups.filter((group) => state.trendExcluded.has(group.key)).length;
+  const visibleGroups = tabGroups.filter((group) => !trendFilterExcluded(group));
+  const removedCount = visibleGroups.filter((group) => state.trendExcluded.has(group.key)).length;
   let text = total
     ? `${includedTab.length} of ${total} listing${total === 1 ? '' : 's'} counted in the trend`
     : 'No listings in this tab';
@@ -588,9 +580,10 @@ function renderTrendProperties(tabGroups, includedTab) {
     els.trendRestore.textContent = `Restore all removed (${state.trendExcluded.size})`;
     els.trendRestore.setAttribute('aria-label', 'Add all removed properties back to the trend');
   }
-  const sorted = [...tabGroups].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true }));
+  const sorted = [...visibleGroups].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true }));
   if (!sorted.length) {
-    els.trendPropertyList.replaceChildren(el('li', { class: 'trend-property-empty' }, 'No listings in this tab.'));
+    els.trendPropertyList.replaceChildren(el('li', { class: 'trend-property-empty' },
+      total ? 'No properties match these filters.' : 'No listings in this tab.'));
     return;
   }
   els.trendPropertyList.replaceChildren(...sorted.map(renderTrendProperty));
@@ -641,9 +634,10 @@ function setupTrendFilters() {
 function renderTrend() {
   if (!els.trend) return;
   els.trend.hidden = false;
+  if (els.trendFilters) els.trendFilters.hidden = false;
   const types = state.type === 'all' ? ['sale', 'rent'] : [state.type];
   const tabGroups = groups.filter((group) => types.includes(group.listingType));
-  const includedTab = tabGroups.filter((group) => !trendExclusionReason(group));
+  const includedTab = tabGroups.filter((group) => !trendExcluded(group));
   const withHistory = includedTab.some((group) => group.priceHistory.length > 0);
   const scopeNote = tabGroups.length
     ? `Based on ${includedTab.length} of ${tabGroups.length} listings.`
@@ -732,9 +726,8 @@ const SORTERS = {
 
 function matchesFilters(group) {
   if (state.type !== 'all' && group.listingType !== state.type) return false;
-  if (state.beds !== 'all' && group.beds !== state.beds) return false;
   if (state.query && !group.searchText.includes(state.query)) return false;
-  return true;
+  return !trendFilterExcluded(group);
 }
 
 function render() {
@@ -757,11 +750,6 @@ function setupFilters() {
   };
   for (const node of els.tabs.querySelectorAll('[data-count]')) {
     node.textContent = counts[node.dataset.count] ?? '';
-  }
-  const bedOptions = [...new Set(groups.map((group) => group.beds).filter(Boolean))]
-    .sort((a, b) => bedScore(a) - bedScore(b) || a.localeCompare(b));
-  for (const beds of bedOptions) {
-    els.beds.append(el('option', { value: beds }, `${beds} bed${beds === '1' ? '' : 's'}`));
   }
 }
 
@@ -849,10 +837,6 @@ els.search.addEventListener('input', () => {
   state.query = els.search.value.trim().toLowerCase();
   render();
 });
-els.beds.addEventListener('change', () => {
-  state.beds = els.beds.value;
-  render();
-});
 els.sort.addEventListener('change', () => {
   state.sort = els.sort.value;
   render();
@@ -870,6 +854,7 @@ els.trendBeds.addEventListener('click', (event) => {
     state.trendBeds.add(value);
   }
   renderTrend();
+  render();
 });
 
 els.trendParking.addEventListener('click', (event) => {
@@ -884,6 +869,7 @@ els.trendParking.addEventListener('click', (event) => {
     state.trendParking.add(value);
   }
   renderTrend();
+  render();
 });
 
 function readSqftInput(input) {
@@ -898,6 +884,7 @@ function applySqftInputs() {
   state.trendSqftMin = readSqftInput(els.trendSqftMin);
   state.trendSqftMax = readSqftInput(els.trendSqftMax);
   renderTrend();
+  render();
 }
 
 els.trendSqftMin.addEventListener('input', applySqftInputs);
@@ -911,6 +898,7 @@ els.trendReset.addEventListener('click', () => {
   els.trendSqftMin.value = '';
   els.trendSqftMax.value = '';
   renderTrend();
+  render();
 });
 
 els.trendRestore.addEventListener('click', () => {

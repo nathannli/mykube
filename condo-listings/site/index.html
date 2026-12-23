@@ -16,32 +16,31 @@
   </header>
 
   <main class="wrap">
+    <section class="trend-filters" id="trend-filters" aria-label="Filters for price trend and listings" hidden>
+      <div class="trend-filter">
+        <span class="trend-filter-label">Bedrooms</span>
+        <div class="chip-row" id="trend-beds" role="group" aria-label="Bedrooms"></div>
+      </div>
+      <div class="trend-filter">
+        <span class="trend-filter-label">Parking spots</span>
+        <div class="chip-row" id="trend-parking" role="group" aria-label="Parking spots"></div>
+      </div>
+      <div class="trend-filter">
+        <span class="trend-filter-label">Total sqft</span>
+        <div class="sqft-range">
+          <input id="trend-sqft-min" type="number" min="0" step="50" inputmode="numeric" placeholder="Min" aria-label="Minimum total square feet">
+          <span class="sqft-sep">to</span>
+          <input id="trend-sqft-max" type="number" min="0" step="50" inputmode="numeric" placeholder="Max" aria-label="Maximum total square feet">
+        </div>
+      </div>
+      <button type="button" class="ghost-button" id="trend-reset" hidden>Reset filters</button>
+      <p class="trend-filter-warning" id="trend-sqft-warning" hidden>Total sqft minimum is greater than maximum.</p>
+    </section>
+
     <section class="trend-panel" id="price-trend" aria-labelledby="trend-title" hidden>
       <div class="trend-head">
         <h2 id="trend-title">Price trend</h2>
         <p class="trend-sub" id="trend-sub"></p>
-      </div>
-
-      <div class="trend-filters" id="trend-filters" aria-label="Trend filters">
-        <p class="trend-filter-scope">Trend only: these controls change this panel. The listing cards below use their own search, beds, and sort controls.</p>
-        <div class="trend-filter">
-          <span class="trend-filter-label">Bedrooms</span>
-          <div class="chip-row" id="trend-beds" role="group" aria-label="Bedrooms in trend"></div>
-        </div>
-        <div class="trend-filter">
-          <span class="trend-filter-label">Parking spots</span>
-          <div class="chip-row" id="trend-parking" role="group" aria-label="Parking spots in trend"></div>
-        </div>
-        <div class="trend-filter">
-          <span class="trend-filter-label">Total sqft</span>
-          <div class="sqft-range">
-            <input id="trend-sqft-min" type="number" min="0" step="50" inputmode="numeric" placeholder="Min" aria-label="Minimum total square feet">
-            <span class="sqft-sep">to</span>
-            <input id="trend-sqft-max" type="number" min="0" step="50" inputmode="numeric" placeholder="Max" aria-label="Maximum total square feet">
-          </div>
-        </div>
-        <button type="button" class="ghost-button" id="trend-reset" hidden>Reset filters</button>
-        <p class="trend-filter-warning" id="trend-sqft-warning" hidden>Total sqft minimum is greater than maximum.</p>
       </div>
 
       <div class="trend-summary" id="trend-summary"></div>
@@ -61,7 +60,7 @@
       </div>
     </section>
 
-    <section class="toolbar" aria-label="Listing filters">
+    <section class="toolbar" aria-label="Listing search and sort">
       <div class="tabs" id="type-tabs" role="group" aria-label="Listing type">
         <button type="button" class="tab is-active" data-type="all" aria-pressed="true">All <span class="tab-count" data-count="all"></span></button>
         <button type="button" class="tab" data-type="sale" aria-pressed="false">For sale <span class="tab-count" data-count="sale"></span></button>
@@ -70,12 +69,6 @@
       <label class="field field-search">
         <span class="field-label">Search</span>
         <input id="search" type="search" placeholder="Unit, address, or MLS#" autocomplete="off">
-      </label>
-      <label class="field">
-        <span class="field-label">Beds</span>
-        <select id="beds">
-          <option value="all">Any</option>
-        </select>
       </label>
       <label class="field">
         <span class="field-label">Sort</span>
