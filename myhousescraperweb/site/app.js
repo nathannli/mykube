@@ -496,6 +496,212 @@ function renderTrendCard(type, tabGroups) {
   );
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgEl(tag, attrs, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    node.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function formatShortDate(value, includeYear = false) {
+  const text = String(value ?? '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return text || '—';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const options = includeYear
+    ? { month: 'short', day: 'numeric', year: '2-digit' }
+    : { month: 'short', day: 'numeric' };
+  return new Intl.DateTimeFormat(undefined, options).format(date);
+}
+
+function formatAxisPrice(value) {
+  if (!Number.isFinite(value)) return '';
+  if (Math.abs(value) >= 1000000) return `$${(value / 1000000).toFixed(2).replace(/\.?0+$/, '')}M`;
+  if (Math.abs(value) >= 10000) return `$${Math.round(value / 1000).toLocaleString('en-CA')}k`;
+  return `$${Math.round(value).toLocaleString('en-CA')}`;
+}
+
+function renderTrendChart(type, series) {
+  const meta = typeMeta(type);
+  const suffix = type === 'rent' ? '/mo' : '';
+  const valid = series.filter((point) => Number.isFinite(point.price));
+  const readout = el('span', { class: 'trend-chart-readout' });
+  const card = el('div', { class: `trend-chart-card is-${type}` },
+    el('div', { class: 'trend-chart-head' },
+      el('span', { class: meta.badgeClass }, `${meta.label} median`),
+      readout,
+    ),
+  );
+  if (!valid.length) {
+    readout.textContent = 'No data';
+    card.append(el('p', { class: 'trend-chart-empty' }, 'No matching listings in tracked scrapes.'));
+    return card;
+  }
+
+  const formatReadout = (point) => {
+    const countPart = Number.isFinite(point.count)
+      ? ` (${point.count} listing${point.count === 1 ? '' : 's'})`
+      : '';
+    return `${formatShortDate(point.date)} · ${displayPrice(point.price)}${suffix}${countPart}`;
+  };
+  const latestPoint = valid[valid.length - 1];
+  readout.textContent = formatReadout(latestPoint);
+
+  const width = 420;
+  const height = 156;
+  const pad = { left: 56, right: 14, top: 14, bottom: 26 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const prices = valid.map((point) => point.price);
+  const rawMin = Math.min(...prices);
+  const rawMax = Math.max(...prices);
+  let yMin;
+  let yMax;
+  if (rawMin === rawMax) {
+    const delta = Math.max(Math.round(rawMin * 0.05), type === 'rent' ? 100 : 10000);
+    yMin = Math.max(0, rawMin - delta);
+    yMax = rawMax + delta;
+  } else {
+    const span = rawMax - rawMin;
+    const margin = span * 0.14;
+    yMin = Math.max(0, rawMin - margin);
+    yMax = rawMax + margin;
+  }
+
+  const xFor = (index) => (
+    series.length === 1
+      ? pad.left + plotW / 2
+      : pad.left + (index / (series.length - 1)) * plotW
+  );
+  const yFor = (value) => pad.top + ((yMax - value) / (yMax - yMin || 1)) * plotH;
+
+  const svg = svgEl('svg', {
+    class: 'trend-chart-svg',
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': `${meta.label} median asking price over ${series.length} scraped day${series.length === 1 ? '' : 's'}`,
+  });
+
+  const yTicks = [yMax, (yMax + yMin) / 2, yMin];
+  for (const tick of yTicks) {
+    const y = yFor(tick);
+    svg.append(
+      svgEl('line', {
+        class: 'trend-chart-grid',
+        x1: pad.left,
+        x2: width - pad.right,
+        y1: y.toFixed(1),
+        y2: y.toFixed(1),
+      }),
+      svgEl('text', {
+        class: 'trend-chart-label',
+        x: pad.left - 8,
+        y: (y + 3.5).toFixed(1),
+        'text-anchor': 'end',
+      }, formatAxisPrice(tick)),
+    );
+  }
+
+  const years = new Set(series.map((point) => String(point.date || '').slice(0, 4)).filter(Boolean));
+  const includeYear = years.size > 1;
+  const xTickIndices = series.length === 1
+    ? [0]
+    : series.length === 2
+      ? [0, 1]
+      : [0, Math.floor((series.length - 1) / 2), series.length - 1];
+  for (const idx of xTickIndices) {
+    const anchor = series.length === 1
+      ? 'middle'
+      : idx === 0
+        ? 'start'
+        : idx === series.length - 1
+          ? 'end'
+          : 'middle';
+    svg.append(
+      svgEl('text', {
+        class: 'trend-chart-label',
+        x: xFor(idx).toFixed(1),
+        y: height - 6,
+        'text-anchor': anchor,
+      }, formatShortDate(series[idx].date, includeYear)),
+    );
+  }
+
+  const segments = [];
+  let currentSeg = [];
+  series.forEach((point, index) => {
+    if (Number.isFinite(point.price)) {
+      currentSeg.push({ x: xFor(index), y: yFor(point.price), point });
+    } else if (currentSeg.length) {
+      segments.push(currentSeg);
+      currentSeg = [];
+    }
+  });
+  if (currentSeg.length) segments.push(currentSeg);
+
+  const baselineY = (pad.top + plotH).toFixed(1);
+  for (const seg of segments) {
+    if (seg.length > 1) {
+      const linePoints = seg.map((item) => `${item.x.toFixed(1)},${item.y.toFixed(1)}`).join(' ');
+      const areaPoints = `${seg[0].x.toFixed(1)},${baselineY} ${linePoints} ${seg[seg.length - 1].x.toFixed(1)},${baselineY}`;
+      svg.append(
+        svgEl('polygon', { class: 'trend-chart-area', points: areaPoints }),
+        svgEl('polyline', { class: 'trend-chart-line', points: linePoints }),
+      );
+    }
+  }
+
+  for (const seg of segments) {
+    for (const item of seg) {
+      const dot = svgEl('circle', {
+        class: 'trend-chart-dot',
+        cx: item.x.toFixed(1),
+        cy: item.y.toFixed(1),
+        r: 3.75,
+      });
+      const hit = svgEl('circle', {
+        class: 'trend-chart-hit',
+        cx: item.x.toFixed(1),
+        cy: item.y.toFixed(1),
+        r: 12,
+        tabindex: 0,
+        'aria-label': formatReadout(item.point),
+      }, svgEl('title', {}, formatReadout(item.point)));
+      const showPoint = () => {
+        dot.classList.add('is-active');
+        readout.textContent = formatReadout(item.point);
+      };
+      const resetPoint = () => {
+        dot.classList.remove('is-active');
+        readout.textContent = formatReadout(latestPoint);
+      };
+      hit.addEventListener('mouseenter', showPoint);
+      hit.addEventListener('mouseleave', resetPoint);
+      hit.addEventListener('focus', showPoint);
+      hit.addEventListener('blur', resetPoint);
+      svg.append(dot, hit);
+    }
+  }
+
+  card.append(svg);
+  return card;
+}
+
+function renderTrendCharts(seriesByType, types) {
+  return el('div', { class: `trend-charts${types.length === 1 ? ' is-single' : ''}` },
+    ...types.map((type) => renderTrendChart(type, seriesByType[type] || [])),
+  );
+}
+
 function renderTrackedAggregates(points, types) {
   const first = points[0];
   const latest = points[points.length - 1];
@@ -523,11 +729,20 @@ function renderTrackedAggregates(points, types) {
     els.trendTrack.replaceChildren();
     return;
   }
+  const seriesByType = {};
+  for (const type of types) {
+    seriesByType[type] = points.map((point) => ({
+      date: point.date,
+      price: point[type]?.median_price ?? null,
+      count: point[type]?.count ?? null,
+    }));
+  }
   els.trendTrack.replaceChildren(
     el('p', { class: 'trend-track-title' },
       `Tracked scrapes · ${points.length} day${points.length === 1 ? '' : 's'} · latest ${formatDate(latest.date)}`,
     ),
     el('p', { class: 'trend-track-detail' }, parts.join(' · ')),
+    renderTrendCharts(seriesByType, types),
   );
 }
 
@@ -593,9 +808,18 @@ function renderTrackedTrend(types) {
   if (narrowed) titleParts.push('filtered');
   titleParts.push(`${computed.length} day${computed.length === 1 ? '' : 's'}`);
   titleParts.push(`latest ${formatDate(latest.date)}`);
+  const seriesByType = {};
+  for (const type of types) {
+    seriesByType[type] = computed.map((point) => ({
+      date: point.date,
+      price: point.stats[type]?.count ? point.stats[type].median_price : null,
+      count: point.stats[type]?.count ?? 0,
+    }));
+  }
   els.trendTrack.replaceChildren(
     el('p', { class: 'trend-track-title' }, titleParts.join(' · ')),
     el('p', { class: 'trend-track-detail' }, parts.join(' · ')),
+    renderTrendCharts(seriesByType, types),
   );
 }
 
