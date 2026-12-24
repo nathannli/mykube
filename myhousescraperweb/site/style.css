@@ -384,6 +384,21 @@ a:focus-visible {
   box-shadow: var(--shadow);
 }
 
+.card-media {
+  margin: -18px -18px 2px;
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+  overflow: hidden;
+  background: var(--surface-2);
+  aspect-ratio: 16 / 10;
+}
+
+.card-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .card-top {
   display: flex;
   align-items: center;

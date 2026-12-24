@@ -91,6 +91,14 @@ function parsePrice(value) {
 const EXACT_AREA_RE = /^\s*\d[\d,]*(?:\.\d+)?\s*(?:sq\.?\s*ft|sqft|sf)\s*$/i;
 const AGE_LINE_RE = /^\s*(\d+\s+(?:minute|min|hour|hr|day|week|month|year)s?)(?:\s+ago)?\s*$/i;
 const ISO_DATE_RE = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/;
+const IGNORED_IMAGE_RE = /coming-soon|placeholder|spacer|blank\.gif|avatar|logo|icon/i;
+
+function validImageUrl(value) {
+  const url = String(value ?? '').trim();
+  if (!/^https?:\/\//i.test(url)) return '';
+  if (IGNORED_IMAGE_RE.test(url)) return '';
+  return url;
+}
 
 function extractListingAge(rawLines) {
   if (!Array.isArray(rawLines)) return '';
@@ -203,6 +211,7 @@ function normalizeListing(raw) {
     area,
     exactArea: EXACT_AREA_RE.test(area),
     maintenanceFee: String(raw.maintenance_fee ?? '').trim(),
+    image: validImageUrl(raw.image),
     priceHistory,
     listedAge: extractListingAge(raw.raw_lines),
     listedDate: extractListedDate(raw.raw_lines, priceHistory),
@@ -262,6 +271,7 @@ function buildGroup(items) {
     areaRange,
     areaValue: areaRange ? areaRange.high : null,
     maintenanceFee: primary.maintenanceFee || first('maintenanceFee'),
+    image: primary.image || first('image'),
     listedAge,
     sources,
     priceHistory,
@@ -770,7 +780,21 @@ function renderCard(group) {
     removedFromTrend ? el('span', { class: 'card-removed' }, 'Removed from trend') : null,
     group.listedAge ? el('span', { class: 'card-age' }, group.listedAge) : null,
   ].filter(Boolean);
+  let mediaNode = null;
+  if (group.image) {
+    const imgNode = el('img', {
+      class: 'card-image',
+      src: group.image,
+      alt: group.address,
+      loading: 'lazy',
+      decoding: 'async',
+      referrerpolicy: 'no-referrer',
+    });
+    mediaNode = el('div', { class: 'card-media' }, imgNode);
+    imgNode.addEventListener('error', () => mediaNode.remove(), { once: true });
+  }
   return el('article', { class: 'card' },
+    mediaNode,
     el('div', { class: 'card-top' },
       el('span', { class: meta.badgeClass }, meta.label),
       topMeta.length ? el('div', { class: 'card-top-meta' }, ...topMeta) : null,
