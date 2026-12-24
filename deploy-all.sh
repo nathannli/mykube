@@ -5,7 +5,6 @@ set -u
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 deploy_targets=(
-  "condo-listings|deploy.sh"
   "discord-bots|deploy.sh"
   "flask-servers/govee-flask-server/kube-configs|deploy.sh"
   "flask-servers/kasa-flask-server/kube-configs|deploy.sh"
@@ -13,6 +12,7 @@ deploy_targets=(
   "headlamp|deploy.sh"
   "homepage|deploy.sh"
   "metabase|deploy.sh"
+  "myhousescraperweb|deploy.sh"
   "prometheus|deploy.sh"
 )
 

@@ -1,10 +1,12 @@
-# condo-listings
+# myhousescraperweb
 
 Website that shows the 488 University Avenue condo listings and their price trend from `myhousescraper`. A small Flask app (`nathannnli/condolistings`) serves the page and reads listings and trends from the `housescraper` Postgres database on `rpi5`.
 
+The folder is named `myhousescraperweb`, but the Kubernetes namespace and object names (`condo-listings`), the secrets, and the Docker image keep their `condo-listings` names so the live site and its secrets keep working. Do not rename them without moving the secrets and TLS cert to new names.
+
 ## layout
 
-- `site/`: page files (`index.html`, `style.css`, `app.js`). The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/condo-listings/site`.
+- `site/`: page files (`index.html`, `style.css`, `app.js`). The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myhousescraperweb/site`.
 - `app/`: Flask server (`server.py`), `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`.
 - `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5`.
 - `deploy.sh`: creates the namespace, applies the YAML files in this folder, removes the old nginx ConfigMap, and restarts the pod. It works from any folder.
@@ -24,7 +26,7 @@ The scraper writes to Postgres by default, so a new scrape appears on the site w
 The filter bar at the top of the page applies to both the Price trend panel and the listing cards below. Search and Sort affect only the listing cards.
 
 - **Bedrooms**, **Parking spots**, and **Total sqft** filter which listings count in the trend and which listing cards are shown. Bedroom and parking chips can each be turned on or off. The sqft fields take a minimum and a maximum; a range like `600-699 ft²` counts if it overlaps the selected range.
-- **Properties in trend** lists the listings counted in the trend in the active type tab. Listings excluded by the top filters are hidden from this list. Each row shows bedrooms, parking, sqft, price, and MLS#. Use **Remove** to drop that property from the trend, or **Add back** to include it again.
+- **Properties in trend** lists the listings in the active type tab in two groups: **For rent** first, then **For sale**. Listings excluded by the top filters are hidden from this list, and a group with no rows is hidden. Each row shows bedrooms, parking, sqft, price, and MLS#. Use **Remove** to drop that property from the trend, or **Add back** to include it again.
 - Removed properties are saved in the browser (`localStorage`) so they stay removed after a reload. **Restore removed** adds all of them back. **Reset filters** clears the bedroom, parking, and sqft filters.
 - Filters and removals affect all trend results: median asking price, price cut/raise counts, latest change, event list, and the Tracked scrapes line. The Tracked scrapes line reads the per-listing rows in `condo_price_trends.payload`; an older point without `listings` still shows unfiltered medians until a new scrape replaces it.
 
@@ -44,7 +46,7 @@ Build and push the Flask image when `app/` changes:
 
 The tag must match `image` in `deployment.yaml`. Get the updated files to `rpi5` (commit and pull, or copy them), then run on `rpi5` from the repo checkout:
 
-    ./condo-listings/deploy.sh
+    ./myhousescraperweb/deploy.sh
 
 Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myhousescraper.internal/`. Changes to `site/` show up without a restart because the folder is mounted from `rpi5`.
 
@@ -59,7 +61,7 @@ Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmark
 
 - TLS: the certificate lives on rpi5 and is made with the rpi5 `mkcert` root CA. The client Mac or browser must trust that CA (on rpi5 it is `~/.local/share/mkcert/rootCA.pem`). Create a cert and secret on rpi5 before or after the first deploy:
 
-      cd condo-listings
+      cd myhousescraperweb
       mkcert myhousescraper.internal
       kubectl get namespace condo-listings || kubectl create namespace condo-listings
       kubectl -n condo-listings create secret tls condo-listings-tls \

@@ -524,7 +524,6 @@ function renderTrendEvent(change) {
 }
 
 function renderTrendProperty(group) {
-  const meta = typeMeta(group.listingType);
   const removed = state.trendExcluded.has(group.key);
   const facts = [
     group.beds ? `${group.beds} bed${group.beds === '1' ? '' : 's'}` : 'Beds n/a',
@@ -548,20 +547,34 @@ function renderTrendProperty(group) {
         'aria-label': `Remove ${group.address} from the trend`,
       }, 'Remove');
   return el('li', { class: `trend-property${removed ? ' is-removed' : ''}` },
-    el('div', { class: 'trend-property-main' },
-      el('span', { class: meta.badgeClass }, meta.label),
-      el('div', { class: 'trend-property-info' },
-        el('p', { class: 'trend-property-title' },
-          el('strong', {}, group.address),
-          el('span', { class: 'trend-property-price' }, displayPrice(group.price)),
-        ),
-        el('p', { class: 'trend-property-meta' }, facts.join(' · ')),
+    el('div', { class: 'trend-property-info' },
+      el('p', { class: 'trend-property-title' },
+        el('strong', {}, group.address),
+        el('span', { class: 'trend-property-price' }, displayPrice(group.price)),
       ),
+      el('p', { class: 'trend-property-meta' }, facts.join(' · ')),
     ),
     el('div', { class: 'trend-property-action' },
       removed ? el('span', { class: 'trend-property-status' }, 'Removed') : null,
       buttonNode,
     ),
+  );
+}
+
+function renderTrendPropertyGroup(type, items) {
+  const meta = typeMeta(type);
+  const count = items.length;
+  return el('section', {
+    class: 'trend-property-group',
+    'aria-labelledby': `trend-property-group-${type}`,
+  },
+    el('div', { class: 'trend-property-group-head' },
+      el('h4', { class: 'trend-property-group-title', id: `trend-property-group-${type}` },
+        el('span', { class: meta.badgeClass }, meta.label),
+      ),
+      el('span', { class: 'trend-property-group-count' }, `${count} listing${count === 1 ? '' : 's'}`),
+    ),
+    el('ul', { class: 'trend-property-list' }, ...items.map(renderTrendProperty)),
   );
 }
 
@@ -582,11 +595,16 @@ function renderTrendProperties(tabGroups, includedTab) {
   }
   const sorted = [...visibleGroups].sort((a, b) => a.address.localeCompare(b.address, undefined, { numeric: true }));
   if (!sorted.length) {
-    els.trendPropertyList.replaceChildren(el('li', { class: 'trend-property-empty' },
+    els.trendPropertyList.replaceChildren(el('p', { class: 'trend-property-empty' },
       total ? 'No properties match these filters.' : 'No listings in this tab.'));
     return;
   }
-  els.trendPropertyList.replaceChildren(...sorted.map(renderTrendProperty));
+  const propertyGroups = ['rent', 'sale']
+    .map((type) => ({ type, items: sorted.filter((group) => group.listingType === type) }))
+    .filter(({ items }) => items.length > 0);
+  els.trendPropertyList.replaceChildren(
+    ...propertyGroups.map(({ type, items }) => renderTrendPropertyGroup(type, items)),
+  );
 }
 
 function fillChips(container, values) {

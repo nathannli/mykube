@@ -61,5 +61,5 @@ spec:
       volumes:
       - name: site
         hostPath:
-          path: /home/nathan/git/mykube/condo-listings/site
+          path: /home/nathan/git/mykube/myhousescraperweb/site
           type: Directory

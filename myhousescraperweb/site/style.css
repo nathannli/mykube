@@ -697,10 +697,35 @@ a:focus-visible {
   font-size: 12.5px;
 }
 
+.trend-property-groups {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.trend-property-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.trend-property-group-title {
+  margin: 0;
+  font-size: inherit;
+  line-height: 1;
+}
+
+.trend-property-group-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .trend-property-list {
   display: grid;
   gap: 6px;
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -723,18 +748,6 @@ a:focus-visible {
 
 .trend-property.is-removed .trend-property-title strong {
   text-decoration: line-through;
-}
-
-.trend-property-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.trend-property-main .badge {
-  flex: 0 0 auto;
-  margin-top: 1px;
 }
 
 .trend-property-info {
@@ -793,6 +806,7 @@ a:focus-visible {
 }
 
 .trend-property-empty {
+  margin: 10px 0 0;
   padding: 12px;
   color: var(--muted);
   font-size: 13px;
