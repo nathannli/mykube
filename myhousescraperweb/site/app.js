@@ -89,6 +89,43 @@ function parsePrice(value) {
 }
 
 const EXACT_AREA_RE = /^\s*\d[\d,]*(?:\.\d+)?\s*(?:sq\.?\s*ft|sqft|sf)\s*$/i;
+const AGE_LINE_RE = /^\s*(\d+\s+(?:minute|min|hour|hr|day|week|month|year)s?)(?:\s+ago)?\s*$/i;
+const ISO_DATE_RE = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/;
+
+function extractListingAge(rawLines) {
+  if (!Array.isArray(rawLines)) return '';
+  for (const line of rawLines) {
+    const match = AGE_LINE_RE.exec(String(line ?? ''));
+    if (match) return match[1].replace(/\s+/g, ' ').trim();
+  }
+  for (const line of rawLines) {
+    const text = String(line ?? '').trim();
+    if (/^yesterday$/i.test(text)) return '1 day';
+    if (/^(?:today|just\s+listed)$/i.test(text)) return 'Today';
+  }
+  return '';
+}
+
+function extractListedDate(rawLines, priceHistory) {
+  if (Array.isArray(rawLines)) {
+    for (const line of rawLines) {
+      const match = ISO_DATE_RE.exec(String(line ?? ''));
+      if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+    }
+  }
+  return priceHistory[0]?.date || '';
+}
+
+function formatDaysSince(isoDate, referenceTime) {
+  const match = ISO_DATE_RE.exec(String(isoDate ?? ''));
+  if (!match) return '';
+  const listedMs = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const ref = Number.isFinite(referenceTime) ? new Date(referenceTime) : new Date();
+  const refMs = Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), ref.getUTCDate());
+  const days = Math.max(0, Math.round((refMs - listedMs) / 86400000));
+  if (days === 0) return 'Today';
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
 
 function parseAreaRange(value) {
   const cleaned = String(value ?? '').replace(/,/g, '').toLowerCase();
@@ -150,6 +187,7 @@ function normalizeListing(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const source = String(raw.source || '').trim().toLowerCase() || 'unknown';
   const area = String(raw.area ?? '').trim();
+  const priceHistory = normalizeHistory(raw.price_history);
   return {
     source,
     sourceLabel: SOURCE_LABELS[source] || source,
@@ -165,7 +203,10 @@ function normalizeListing(raw) {
     area,
     exactArea: EXACT_AREA_RE.test(area),
     maintenanceFee: String(raw.maintenance_fee ?? '').trim(),
-    priceHistory: normalizeHistory(raw.price_history),
+    priceHistory,
+    listedAge: extractListingAge(raw.raw_lines),
+    listedDate: extractListedDate(raw.raw_lines, priceHistory),
+    scrapedAt: Date.parse(raw.scraped_at),
   };
 }
 
@@ -204,6 +245,10 @@ function buildGroup(items) {
   }
   const area = areaItem ? areaItem.area : '';
   const areaRange = parseAreaRange(area);
+  const condosAge = items.find((item) => item.source === 'condos-ca' && item.listedAge)?.listedAge || '';
+  const anyAge = items.find((item) => item.listedAge)?.listedAge || '';
+  const dateItem = items.find((item) => item.listedDate) || null;
+  const listedAge = condosAge || anyAge || (dateItem ? formatDaysSince(dateItem.listedDate, dateItem.scrapedAt) : '');
   const group = {
     listingType: primary.listingType || first('listingType'),
     mls: primary.mls || first('mls'),
@@ -217,6 +262,7 @@ function buildGroup(items) {
     areaRange,
     areaValue: areaRange ? areaRange.high : null,
     maintenanceFee: primary.maintenanceFee || first('maintenanceFee'),
+    listedAge,
     sources,
     priceHistory,
     priceChanges,
@@ -720,10 +766,14 @@ function renderCard(group) {
     );
   }
   const removedFromTrend = state.trendExcluded.has(group.key);
+  const topMeta = [
+    removedFromTrend ? el('span', { class: 'card-removed' }, 'Removed from trend') : null,
+    group.listedAge ? el('span', { class: 'card-age' }, group.listedAge) : null,
+  ].filter(Boolean);
   return el('article', { class: 'card' },
     el('div', { class: 'card-top' },
       el('span', { class: meta.badgeClass }, meta.label),
-      removedFromTrend ? el('span', { class: 'card-removed' }, 'Removed from trend') : null,
+      topMeta.length ? el('div', { class: 'card-top-meta' }, ...topMeta) : null,
     ),
     el('p', { class: 'price' }, displayPrice(group.price)),
     trendLine,

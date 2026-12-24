@@ -391,6 +391,19 @@ a:focus-visible {
   gap: 8px;
 }
 
+.card-top-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-age {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
