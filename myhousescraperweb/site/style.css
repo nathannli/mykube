@@ -385,6 +385,7 @@ a:focus-visible {
 }
 
 .card-media {
+  position: relative;
   margin: -18px -18px 2px;
   border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   overflow: hidden;
@@ -392,11 +393,82 @@ a:focus-visible {
   aspect-ratio: 16 / 10;
 }
 
+.card-gallery {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.card-gallery::-webkit-scrollbar {
+  display: none;
+}
+
+.card-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: start;
+}
+
 .card-image {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.card-gallery-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(17, 18, 16, 0.65);
+  color: #ffffff;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.card-gallery-nav.is-prev {
+  left: 8px;
+}
+
+.card-gallery-nav.is-next {
+  right: 8px;
+}
+
+.card-gallery-nav:hover:not(:disabled) {
+  background: rgba(17, 18, 16, 0.85);
+}
+
+.card-gallery-nav:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.card-gallery-count {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(17, 18, 16, 0.68);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .card-top {

@@ -92,12 +92,41 @@ const EXACT_AREA_RE = /^\s*\d[\d,]*(?:\.\d+)?\s*(?:sq\.?\s*ft|sqft|sf)\s*$/i;
 const AGE_LINE_RE = /^\s*(\d+\s+(?:minute|min|hour|hr|day|week|month|year)s?)(?:\s+ago)?\s*$/i;
 const ISO_DATE_RE = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/;
 const IGNORED_IMAGE_RE = /coming-soon|placeholder|spacer|blank\.gif|avatar|logo|icon/i;
+const PHOTO_COUNT_RE = /^\s*1\/(\d+)\s*$/;
+const HOUSESIGMA_PHOTO_RE = /(https?:\/\/[^?#]*\/file\/pix-[^/]+\/[^/]+\/[^/_]+_)(\d+)(_\d+\.[a-z0-9]+(?:\?[^#]*)?)/i;
+const MAX_GALLERY_IMAGES = 30;
 
 function validImageUrl(value) {
   const url = String(value ?? '').trim();
   if (!/^https?:\/\//i.test(url)) return '';
   if (IGNORED_IMAGE_RE.test(url)) return '';
   return url;
+}
+
+function extractPhotoCount(rawLines) {
+  if (!Array.isArray(rawLines)) return null;
+  for (const line of rawLines) {
+    const match = PHOTO_COUNT_RE.exec(String(line ?? ''));
+    if (match) {
+      const count = Number(match[1]);
+      if (Number.isInteger(count) && count > 0) return count;
+    }
+  }
+  return null;
+}
+
+function expandListingImages(urls, photoCount) {
+  const unique = [...new Set(urls.map(validImageUrl).filter(Boolean))];
+  if (!unique.length) return [];
+  if (unique.length > 1) return unique.slice(0, MAX_GALLERY_IMAGES);
+  const match = HOUSESIGMA_PHOTO_RE.exec(unique[0]);
+  if (!match) return unique;
+  const limit = Math.min(photoCount || 12, MAX_GALLERY_IMAGES);
+  const expanded = [];
+  for (let index = 1; index <= limit; index += 1) {
+    expanded.push(`${match[1]}${index}${match[3]}`);
+  }
+  return expanded;
 }
 
 function extractListingAge(rawLines) {
@@ -212,6 +241,8 @@ function normalizeListing(raw) {
     exactArea: EXACT_AREA_RE.test(area),
     maintenanceFee: String(raw.maintenance_fee ?? '').trim(),
     image: validImageUrl(raw.image),
+    images: Array.isArray(raw.images) ? raw.images.map(validImageUrl).filter(Boolean) : [],
+    photoCount: extractPhotoCount(raw.raw_lines),
     priceHistory,
     listedAge: extractListingAge(raw.raw_lines),
     listedDate: extractListedDate(raw.raw_lines, priceHistory),
@@ -258,6 +289,9 @@ function buildGroup(items) {
   const anyAge = items.find((item) => item.listedAge)?.listedAge || '';
   const dateItem = items.find((item) => item.listedDate) || null;
   const listedAge = condosAge || anyAge || (dateItem ? formatDaysSince(dateItem.listedDate, dateItem.scrapedAt) : '');
+  const photoCount = items.map((item) => item.photoCount).find((count) => Number.isInteger(count) && count > 0) || null;
+  const rawImages = sorted.flatMap((item) => (item.images.length ? item.images : item.image ? [item.image] : []));
+  const images = expandListingImages(rawImages, photoCount);
   const group = {
     listingType: primary.listingType || first('listingType'),
     mls: primary.mls || first('mls'),
@@ -271,7 +305,8 @@ function buildGroup(items) {
     areaRange,
     areaValue: areaRange ? areaRange.high : null,
     maintenanceFee: primary.maintenanceFee || first('maintenanceFee'),
-    image: primary.image || first('image'),
+    image: images[0] || '',
+    images,
     listedAge,
     sources,
     priceHistory,
@@ -747,6 +782,73 @@ function renderTrend() {
   syncTrendFilterControls();
 }
 
+function renderCardMedia(group) {
+  if (!group.images || !group.images.length) return null;
+  const gallery = el('div', {
+    class: 'card-gallery',
+    role: 'region',
+    'aria-label': `Photos of ${group.address}`,
+  });
+  const countEl = el('span', { class: 'card-gallery-count' });
+  const prevBtn = el('button', {
+    type: 'button',
+    class: 'card-gallery-nav is-prev',
+    'aria-label': 'Previous photo',
+  }, '‹');
+  const nextBtn = el('button', {
+    type: 'button',
+    class: 'card-gallery-nav is-next',
+    'aria-label': 'Next photo',
+  }, '›');
+  const mediaNode = el('div', { class: 'card-media' }, gallery, prevBtn, nextBtn, countEl);
+
+  const syncGalleryUi = () => {
+    const total = gallery.children.length;
+    if (!total) {
+      mediaNode.remove();
+      return;
+    }
+    const width = gallery.clientWidth || 1;
+    const index = Math.min(total - 1, Math.max(0, Math.round(gallery.scrollLeft / width)));
+    const multi = total > 1;
+    prevBtn.hidden = !multi;
+    nextBtn.hidden = !multi;
+    countEl.hidden = !multi;
+    if (multi) {
+      prevBtn.disabled = index <= 0;
+      nextBtn.disabled = index >= total - 1;
+      countEl.textContent = `${index + 1} / ${total}`;
+    }
+  };
+
+  for (let i = 0; i < group.images.length; i += 1) {
+    const imgNode = el('img', {
+      class: 'card-image',
+      src: group.images[i],
+      alt: `${group.address} photo ${i + 1}`,
+      loading: 'lazy',
+      decoding: 'async',
+      referrerpolicy: 'no-referrer',
+    });
+    const slide = el('div', { class: 'card-slide' }, imgNode);
+    imgNode.addEventListener('error', () => {
+      slide.remove();
+      syncGalleryUi();
+    }, { once: true });
+    gallery.append(slide);
+  }
+
+  prevBtn.addEventListener('click', () => {
+    gallery.scrollBy({ left: -(gallery.clientWidth || 300), behavior: 'smooth' });
+  });
+  nextBtn.addEventListener('click', () => {
+    gallery.scrollBy({ left: gallery.clientWidth || 300, behavior: 'smooth' });
+  });
+  gallery.addEventListener('scroll', syncGalleryUi, { passive: true });
+  syncGalleryUi();
+  return mediaNode;
+}
+
 function renderCard(group) {
   const meta = typeMeta(group.listingType);
   const facts = [
@@ -780,19 +882,7 @@ function renderCard(group) {
     removedFromTrend ? el('span', { class: 'card-removed' }, 'Removed from trend') : null,
     group.listedAge ? el('span', { class: 'card-age' }, group.listedAge) : null,
   ].filter(Boolean);
-  let mediaNode = null;
-  if (group.image) {
-    const imgNode = el('img', {
-      class: 'card-image',
-      src: group.image,
-      alt: group.address,
-      loading: 'lazy',
-      decoding: 'async',
-      referrerpolicy: 'no-referrer',
-    });
-    mediaNode = el('div', { class: 'card-media' }, imgNode);
-    imgNode.addEventListener('error', () => mediaNode.remove(), { once: true });
-  }
+  const mediaNode = renderCardMedia(group);
   return el('article', { class: 'card' },
     mediaNode,
     el('div', { class: 'card-top' },
