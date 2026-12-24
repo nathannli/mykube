@@ -472,9 +472,9 @@ function renderTrendCard(type, tabGroups) {
     note = typeGroups.length ? 'No listings match the trend filters' : 'No listings';
   } else {
     const notes = [];
-    if (cuts) notes.push(`${cuts} price cut${cuts === 1 ? '' : 's'}`);
-    if (raises) notes.push(`${raises} price increase${raises === 1 ? '' : 's'}`);
-    note = notes.length ? notes.join(' · ') : 'No price changes on included listings';
+    if (cuts) notes.push(`${cuts} individual price cut${cuts === 1 ? '' : 's'}`);
+    if (raises) notes.push(`${raises} individual price increase${raises === 1 ? '' : 's'}`);
+    note = notes.length ? notes.join(' · ') : 'No individual listing repricings';
   }
   const medianText = medianValue === null
     ? '—'
@@ -713,7 +713,9 @@ function renderTrackedAggregates(points, types) {
     const suffix = type === 'rent' ? '/mo' : '';
     const start = first[type];
     const countText = Number.isFinite(current.count)
-      ? `${current.count} listing${current.count === 1 ? '' : 's'}; `
+      ? points.length > 1 && start && Number.isFinite(start.count) && start.count !== current.count
+        ? `${start.count} → ${current.count} listings; `
+        : `${current.count} listing${current.count === 1 ? '' : 's'}; `
       : '';
     let note = 'baseline';
     if (points.length > 1 && start && Number.isFinite(start.median_price)) {
@@ -802,7 +804,10 @@ function renderTrackedTrend(types) {
         : `${changeText(diff, pct)} since ${formatDate(first.date)}`;
     }
     const listingWord = current.count === 1 ? 'listing' : 'listings';
-    parts.push(`${label} median ${displayPrice(current.median_price)}${suffix} (${current.count} ${listingWord}; ${note})`);
+    const countText = computed.length > 1 && start && Number.isFinite(start.count) && start.count !== current.count
+      ? `${start.count} → ${current.count} listings`
+      : `${current.count} ${listingWord}`;
+    parts.push(`${label} median ${displayPrice(current.median_price)}${suffix} (${countText}; ${note})`);
   }
   const titleParts = ['Tracked scrapes'];
   if (narrowed) titleParts.push('filtered');
@@ -1000,7 +1005,7 @@ function renderTrend() {
       : includedTab.length === 0
         ? 'No listings match these trend filters.'
         : withHistory
-          ? 'No price changes on included listings since they were listed.'
+          ? 'No individual listing repricings since these units were listed.'
           : 'No price history for the included listings.';
   }
   renderTrendProperties(tabGroups, includedTab);
