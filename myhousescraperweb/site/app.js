@@ -546,17 +546,26 @@ function renderTrendChart(type, series) {
     return card;
   }
 
-  const formatReadout = (point) => {
-    const countPart = Number.isFinite(point.count)
-      ? ` (${point.count} listing${point.count === 1 ? '' : 's'})`
-      : '';
-    return `${formatShortDate(point.date)} · ${displayPrice(point.price)}${suffix}${countPart}`;
+  const formatReadout = (point, prevPoint) => {
+    const parts = [formatShortDate(point.date)];
+    if (Number.isFinite(point.price)) parts.push(`${displayPrice(point.price)}${suffix}`);
+    if (Number.isFinite(point.count)) {
+      let countLabel = `${point.count} listing${point.count === 1 ? '' : 's'}`;
+      if (prevPoint && Number.isFinite(prevPoint.count) && point.count !== prevPoint.count) {
+        const delta = point.count - prevPoint.count;
+        countLabel += ` (${delta > 0 ? '+' : ''}${delta})`;
+      }
+      parts.push(countLabel);
+    }
+    return parts.join(' · ');
   };
-  const latestPoint = valid[valid.length - 1];
-  readout.textContent = formatReadout(latestPoint);
+  const latestIndex = series.reduce((acc, point, idx) => (Number.isFinite(point.price) ? idx : acc), -1);
+  const latestPoint = series[latestIndex];
+  const latestPrev = latestIndex > 0 ? series[latestIndex - 1] : null;
+  readout.textContent = formatReadout(latestPoint, latestPrev);
 
   const width = 420;
-  const height = 156;
+  const height = 166;
   const pad = { left: 56, right: 14, top: 14, bottom: 26 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
@@ -588,7 +597,7 @@ function renderTrendChart(type, series) {
     class: 'trend-chart-svg',
     viewBox: `0 0 ${width} ${height}`,
     role: 'img',
-    'aria-label': `${meta.label} median asking price over ${series.length} scraped day${series.length === 1 ? '' : 's'}`,
+    'aria-label': `${meta.label} median asking price and listing count over ${series.length} scraped day${series.length === 1 ? '' : 's'}`,
   });
 
   const yTicks = [yMax, (yMax + yMin) / 2, yMin];
@@ -636,11 +645,52 @@ function renderTrendChart(type, series) {
     );
   }
 
+  const baselineY = pad.top + plotH;
+  const counts = series.map((point) => (Number.isFinite(point.count) ? point.count : 0));
+  const maxCount = Math.max(...counts, 0);
+  const barWidth = Math.min(22, Math.max(4, Math.floor((plotW / Math.max(series.length, 1)) * 0.32)));
+  const maxBarH = plotH * 0.32;
+  const barByIndex = new Map();
+  if (maxCount > 0) {
+    series.forEach((point, index) => {
+      const count = Number.isFinite(point.count) ? point.count : 0;
+      if (count <= 0) return;
+      const barH = Math.max(4, (count / maxCount) * maxBarH);
+      const x = xFor(index);
+      const barX = Math.max(pad.left, Math.min(width - pad.right - barWidth, x - barWidth / 2));
+      const barY = baselineY - barH;
+      const bar = svgEl('rect', {
+        class: 'trend-chart-bar',
+        x: barX.toFixed(1),
+        y: barY.toFixed(1),
+        width: barWidth.toFixed(1),
+        height: barH.toFixed(1),
+        rx: 2,
+      });
+      barByIndex.set(index, bar);
+      svg.append(bar);
+      if (series.length <= 14) {
+        const prevCount = index > 0 && Number.isFinite(series[index - 1].count) ? series[index - 1].count : null;
+        const deltaText = prevCount !== null && count !== prevCount
+          ? ` (${count > prevCount ? '+' : ''}${count - prevCount})`
+          : '';
+        svg.append(
+          svgEl('text', {
+            class: `trend-chart-count-label${deltaText ? ' is-changed' : ''}`,
+            x: (barX + barWidth / 2).toFixed(1),
+            y: (barY - 3).toFixed(1),
+            'text-anchor': 'middle',
+          }, `${count}${deltaText}`),
+        );
+      }
+    });
+  }
+
   const segments = [];
   let currentSeg = [];
   series.forEach((point, index) => {
     if (Number.isFinite(point.price)) {
-      currentSeg.push({ x: xFor(index), y: yFor(point.price), point });
+      currentSeg.push({ index, x: xFor(index), y: yFor(point.price), point });
     } else if (currentSeg.length) {
       segments.push(currentSeg);
       currentSeg = [];
@@ -648,11 +698,10 @@ function renderTrendChart(type, series) {
   });
   if (currentSeg.length) segments.push(currentSeg);
 
-  const baselineY = (pad.top + plotH).toFixed(1);
   for (const seg of segments) {
     if (seg.length > 1) {
       const linePoints = seg.map((item) => `${item.x.toFixed(1)},${item.y.toFixed(1)}`).join(' ');
-      const areaPoints = `${seg[0].x.toFixed(1)},${baselineY} ${linePoints} ${seg[seg.length - 1].x.toFixed(1)},${baselineY}`;
+      const areaPoints = `${seg[0].x.toFixed(1)},${baselineY.toFixed(1)} ${linePoints} ${seg[seg.length - 1].x.toFixed(1)},${baselineY.toFixed(1)}`;
       svg.append(
         svgEl('polygon', { class: 'trend-chart-area', points: areaPoints }),
         svgEl('polyline', { class: 'trend-chart-line', points: linePoints }),
@@ -662,6 +711,8 @@ function renderTrendChart(type, series) {
 
   for (const seg of segments) {
     for (const item of seg) {
+      const prevPoint = item.index > 0 ? series[item.index - 1] : null;
+      const label = formatReadout(item.point, prevPoint);
       const dot = svgEl('circle', {
         class: 'trend-chart-dot',
         cx: item.x.toFixed(1),
@@ -674,15 +725,18 @@ function renderTrendChart(type, series) {
         cy: item.y.toFixed(1),
         r: 12,
         tabindex: 0,
-        'aria-label': formatReadout(item.point),
-      }, svgEl('title', {}, formatReadout(item.point)));
+        'aria-label': label,
+      }, svgEl('title', {}, label));
+      const bar = barByIndex.get(item.index) || null;
       const showPoint = () => {
         dot.classList.add('is-active');
-        readout.textContent = formatReadout(item.point);
+        if (bar) bar.classList.add('is-active');
+        readout.textContent = label;
       };
       const resetPoint = () => {
         dot.classList.remove('is-active');
-        readout.textContent = formatReadout(latestPoint);
+        if (bar) bar.classList.remove('is-active');
+        readout.textContent = formatReadout(latestPoint, latestPrev);
       };
       hit.addEventListener('mouseenter', showPoint);
       hit.addEventListener('mouseleave', resetPoint);
@@ -692,7 +746,10 @@ function renderTrendChart(type, series) {
     }
   }
 
-  card.append(svg);
+  card.append(
+    svg,
+    maxCount > 0 ? el('p', { class: 'trend-chart-legend' }, 'Line: median asking · Bars: listing count') : null,
+  );
   return card;
 }
 
