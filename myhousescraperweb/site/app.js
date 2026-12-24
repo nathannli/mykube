@@ -94,7 +94,8 @@ const ISO_DATE_RE = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/;
 const IGNORED_IMAGE_RE = /coming-soon|placeholder|spacer|blank\.gif|avatar|logo|icon/i;
 const PHOTO_COUNT_RE = /^\s*1\/(\d+)\s*$/;
 const HOUSESIGMA_PHOTO_RE = /(https?:\/\/[^?#]*\/file\/pix-[^/]+\/[^/]+\/[^/_]+_)(\d+)(_\d+\.[a-z0-9]+(?:\?[^#]*)?)/i;
-const MAX_GALLERY_IMAGES = 30;
+const REPLIERS_PHOTO_RE = /(https?:\/\/cdn\.repliers\.io\/IMG-[^/_]+_)(\d+)(\.[a-z0-9]+(?:\?[^#]*)?)/i;
+const MAX_GALLERY_IMAGES = 100;
 
 function validImageUrl(value) {
   const url = String(value ?? '').trim();
@@ -118,13 +119,13 @@ function extractPhotoCount(rawLines) {
 function expandListingImages(urls, photoCount) {
   const unique = [...new Set(urls.map(validImageUrl).filter(Boolean))];
   if (!unique.length) return [];
-  if (unique.length > 1) return unique.slice(0, MAX_GALLERY_IMAGES);
-  const match = HOUSESIGMA_PHOTO_RE.exec(unique[0]);
-  if (!match) return unique;
-  const limit = Math.min(photoCount || 12, MAX_GALLERY_IMAGES);
+  const sequential = unique.map((url) => HOUSESIGMA_PHOTO_RE.exec(url)).find(Boolean)
+    || unique.map((url) => REPLIERS_PHOTO_RE.exec(url)).find(Boolean);
+  if (!sequential) return unique.slice(0, MAX_GALLERY_IMAGES);
+  const limit = Math.min(photoCount || 30, MAX_GALLERY_IMAGES);
   const expanded = [];
   for (let index = 1; index <= limit; index += 1) {
-    expanded.push(`${match[1]}${index}${match[3]}`);
+    expanded.push(`${sequential[1]}${index}${sequential[3]}`);
   }
   return expanded;
 }
