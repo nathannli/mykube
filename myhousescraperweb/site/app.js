@@ -1,6 +1,7 @@
 const DATA_URL = 'api/listings';
 const TREND_URL = 'api/price-trend';
 const TREND_EXCLUDED_KEY = 'condo-listings:trend-excluded';
+const DEFAULT_TREND_BEDS = ['2+1', '3'];
 
 const SOURCE_LABELS = {
   housesigma: 'HouseSigma',
@@ -599,7 +600,7 @@ function renderTrendProperties(tabGroups, includedTab) {
       total ? 'No properties match these filters.' : 'No listings in this tab.'));
     return;
   }
-  const propertyGroups = ['rent', 'sale']
+  const propertyGroups = ['sale', 'rent']
     .map((type) => ({ type, items: sorted.filter((group) => group.listingType === type) }))
     .filter(({ items }) => items.length > 0);
   els.trendPropertyList.replaceChildren(
@@ -638,10 +639,15 @@ function syncTrendFilterControls() {
   if (els.trendSqftMax) els.trendSqftMax.classList.toggle('is-invalid', invalid);
 }
 
+function defaultTrendBeds(values) {
+  const matched = values.filter((value) => DEFAULT_TREND_BEDS.includes(value));
+  return new Set(matched.length ? matched : values);
+}
+
 function setupTrendFilters() {
   trendBedValues = [...new Set(groups.map(bedCategory))].sort(compareBedCategories);
   trendParkingValues = [...new Set(groups.map(parkingCategory))].sort(compareParkingCategories);
-  state.trendBeds = new Set(trendBedValues);
+  state.trendBeds = defaultTrendBeds(trendBedValues);
   state.trendParking = new Set(trendParkingValues);
   state.trendSqftMin = null;
   state.trendSqftMax = null;
