@@ -1,0 +1,275 @@
+/* global echarts */
+import {
+  categoryTrend, comparisonRange, dataThrough, formatCents, monthlyByYear, periodRange, pivot, rankCategories, yearlyTotals,
+} from "./logic.js";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const HUES = 8;
+const CLICK_RADIUS = 20;
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const PERCENT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
+
+const $ = (id) => document.getElementById(id);
+const compact = (cents) => COMPACT.format(cents / 100);
+const money = (cents) => (typeof cents === "number" ? formatCents(cents) : "–");
+const monthOf = (year, index) => `${year}-${String(index + 1).padStart(2, "0")}`;
+
+const openCategories = new Set();
+let drawnBook = null;
+
+export function el(tag, attributes, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== ""));
+  return node;
+}
+
+export function periodLabel(period) {
+  const [year, month] = period.split("-");
+  return month ? `${MONTHS[Number(month) - 1]} ${year}` : year;
+}
+
+export function changeText({ cents, percent }, compareCents, withAmount = false) {
+  if (cents === null) return el("span", { class: "change", role: "img", "aria-label": "nothing to compare with" }, "–");
+  if (cents !== 0 && compareCents === 0) return el("span", { class: "change" }, "new");
+  const amount = `${cents > 0 ? "+" : ""}${formatCents(cents)}`;
+  const share = percent === null ? null : `${PERCENT.format(percent)}%`;
+  const text = share === null ? amount : withAmount ? `${amount} (${share})` : share;
+  return el("span", { class: `change ${cents > 0 ? "up" : cents < 0 ? "down" : ""}` }, text);
+}
+
+// ECharts
+
+const resizer = new ResizeObserver((entries) => {
+  for (const { target } of entries) if (target.clientWidth > 0) echarts.getInstanceByDom(target).resize();
+});
+
+function chartIn(id) {
+  const existing = echarts.getInstanceByDom($(id));
+  if (existing) return existing;
+  resizer.observe($(id));
+  return echarts.init($(id));
+}
+
+function theme() {
+  const style = getComputedStyle(document.documentElement);
+  const color = (name) => style.getPropertyValue(`--${name}`).trim();
+  return {
+    text: color("text"), muted: color("muted"), surface: color("surface"), border: color("border"),
+    series: Array.from({ length: HUES }, (_, index) => color(`series-${index + 1}`)),
+  };
+}
+
+function baseOption(colors, description, categories) {
+  const text = { color: colors.muted, fontSize: 12 };
+  return {
+    animation: false,
+    aria: { show: true, label: { description } },
+    textStyle: { fontFamily: getComputedStyle(document.body).fontFamily },
+    grid: { left: 0, right: 12, top: 14, bottom: 4, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
+    tooltip: {
+      trigger: "axis", confine: true, valueFormatter: money, backgroundColor: colors.surface, borderColor: colors.border,
+      textStyle: { color: colors.text, fontSize: 13 }, axisPointer: { lineStyle: { color: colors.muted, type: "solid" } },
+    },
+    xAxis: {
+      type: "category", data: categories, axisTick: { show: false }, axisLabel: { ...text, hideOverlap: true },
+      axisLine: { lineStyle: { color: colors.border } },
+    },
+    yAxis: {
+      type: "value", minInterval: 100, axisLabel: { ...text, formatter: compact },
+      splitLine: { lineStyle: { color: colors.border } },
+    },
+  };
+}
+
+// After the eighth line the hues start again, with a dashed line and another point shape.
+function lineSeries(colors, id, name, values, index) {
+  const color = colors.series[index % HUES];
+  const again = index >= HUES;
+  return {
+    type: "line", id: String(id), name, data: values.map((value) => value ?? "-"),
+    color, lineStyle: { width: 2, type: again ? "dashed" : "solid" },
+    // Without showAllSymbol a month between two gaps can be invisible on a narrow screen.
+    symbol: again ? "diamond" : "circle", symbolSize: 8, showSymbol: true, showAllSymbol: true,
+    itemStyle: { color, borderColor: colors.surface, borderWidth: 1 },
+    emphasis: { focus: "series" },
+  };
+}
+
+// Draws lines with a legend in HTML: the one of ECharts cuts off names that do not fit and has no keyboard use.
+function drawLines(id, option, shown, onPoint) {
+  const chart = chartIn(`${id}-chart`);
+  const isShown = (name) => chart.getOption().legend[0].selected[name] !== false;
+  // What the reader switched on or off survives a redraw.
+  const chosen = chart.getOption()?.legend?.[0].selected;
+  chart.setOption({ ...option, legend: { show: false, selected: { ...shown, ...chosen } } }, { notMerge: true });
+  // A point is only 8px wide and ECharts reports no click next to it, so a finger would miss: take the nearest one.
+  chart.getDom().onclick = ({ clientX, clientY }) => {
+    const box = chart.getDom().getBoundingClientRect();
+    let nearest = { distance: CLICK_RADIUS };
+    for (const { id: seriesId, data } of option.series.filter((line) => isShown(line.name))) {
+      data.forEach((value, index) => {
+        if (value === "-") return;
+        const [x, y] = chart.convertToPixel({ seriesId }, [index, value]);
+        const distance = Math.hypot(box.left + x - clientX, box.top + y - clientY);
+        if (distance < nearest.distance) nearest = { distance, seriesId, index };
+      });
+    }
+    if (nearest.seriesId) onPoint(nearest.seriesId, nearest.index);
+  };
+  $(`${id}-legend`).replaceChildren(...option.series.map(({ name, color, lineStyle }) => {
+    const key = el("span", { class: "key" });
+    key.style.borderTop = `3px ${lineStyle.type} ${color}`;
+    const button = el("button", { type: "button", "aria-pressed": isShown(name) }, key, name);
+    button.addEventListener("click", () => {
+      chart.dispatchAction({ type: "legendToggleSelect", name });
+      button.setAttribute("aria-pressed", isShown(name));
+    });
+    return button;
+  }));
+}
+
+function drawMonthly(state, colors, onFilter) {
+  const byYear = monthlyByYear(state.rows);
+  const years = Object.keys(byYear).sort().reverse();
+  const description = "Monthly total, one line per year. The Total column of the month by category table has these numbers.";
+  drawLines("monthly", {
+    ...baseOption(colors, description, MONTHS),
+    series: years.map((year, index) => lineSeries(colors, year, year, byYear[year], index)),
+  }, Object.fromEntries(years.map((year, index) => [year, index < 3])),
+  (year, index) => onFilter(periodRange(monthOf(year, index), null)));
+}
+
+function drawYearly(state, colors) {
+  const years = yearlyTotals(state.rows);
+  const description = `Yearly totals. ${years.map(({ year, total, fixed, variable }) =>
+    `${year}: ${formatCents(total)}, fixed ${formatCents(fixed)}, variable ${formatCents(variable)}`).join(". ")}.`;
+  const base = baseOption(colors, description, years.map(({ year }) => year));
+  const bar = (name, key, color) => ({
+    type: "bar", name, stack: "year", data: years.map((year) => year[key]), color, barMaxWidth: 24, cursor: "default",
+    itemStyle: { borderColor: colors.surface, borderWidth: 1 },
+  });
+  chartIn("yearly-chart").setOption({
+    ...base,
+    grid: { ...base.grid, top: 44 },
+    tooltip: { ...base.tooltip, axisPointer: { type: "shadow" } },
+    legend: { data: ["Fixed", "Variable"], selectedMode: false, top: 0, left: 0, textStyle: { color: colors.text } },
+    series: [
+      bar("Fixed", "fixed", colors.series[0]),
+      bar("Variable", "variable", colors.series[1]),
+      { // no line and no points: it carries the label and the tooltip row
+        type: "line", name: "Total", data: years.map(({ total }) => total), color: colors.muted, silent: true,
+        lineStyle: { width: 0 }, symbol: "circle", symbolSize: 0.1,
+        label: { show: true, position: "top", color: colors.text, fontSize: 11, formatter: ({ value }) => compact(value) },
+        labelLayout: { hideOverlap: true },
+      },
+    ],
+  }, { notMerge: true });
+}
+
+function drawTrend(state, colors, onFilter) {
+  const year = state.period.slice(0, 4);
+  const place = new Map(state.taxonomy.categories.map(({ id }, index) => [id, index]));
+  const base = baseOption(colors, `Monthly cost per category in ${year}. The month by category table has these numbers.`, MONTHS);
+  $("trend-title").textContent = `Category trend ${year}`;
+  drawLines("trend", {
+    ...base,
+    tooltip: { ...base.tooltip, order: "valueDesc" },
+    series: categoryTrend(state.rows, year).map(({ categoryId, category, values }) =>
+      lineSeries(colors, categoryId, category, values, place.get(categoryId))),
+  }, {},
+  (categoryId, index) => onFilter({ categoryId: Number(categoryId), ...periodRange(monthOf(year, index), null) }));
+}
+
+// HTML
+
+function drawRanking(state, onFilter) {
+  const through = dataThrough(state.rows);
+  const range = periodRange(state.period, through);
+  const compareRange = comparisonRange(state.period, state.compare, through);
+  const ranked = rankCategories(state.rows, range, compareRange, state.type);
+  const low = Math.min(0, ...ranked.map(({ cents }) => cents));
+  const high = Math.max(0, ...ranked.map(({ cents }) => cents));
+  const percent = (cents) => `${(cents * 100) / (high - low || 1)}%`;
+
+  $("categories-sub").textContent = `${periodLabel(state.period)}, change against ${compareRange.start} to ${compareRange.end}`;
+  for (const button of $("types").children) button.setAttribute("aria-pressed", button.value === state.type);
+  $("ranking").replaceChildren(...ranked.map(({ categoryId, category, cents, compareCents, change }) => {
+    const bar = el("span", { class: `bar ${cents < 0 ? "negative" : ""}` });
+    bar.style.left = percent(Math.min(cents, 0) - low);
+    bar.style.width = percent(Math.abs(cents));
+    const button = el("button", { type: "button" },
+      el("span", { class: "name" }, category),
+      el("span", { class: "track", "aria-hidden": "true" }, bar),
+      el("span", { class: "number" }, formatCents(cents)),
+      changeText(change, compareCents));
+    button.addEventListener("click", () => onFilter({ categoryId, type: state.type, ...periodRange(state.period, null) }));
+    return el("li", {}, button);
+  }));
+  if (ranked.length === 0) $("ranking").append(el("li", { class: "muted" }, `No ${state.type} expenses in this period.`));
+}
+
+function drawPivot(state, onFilter) {
+  const { months, columns, cell } = pivot(state.rows, $("all-months").checked ? null : 24);
+  const byYear = monthlyByYear(state.rows);
+  const max = Math.max(1, ...months.flatMap((month) => columns.map(({ categoryId }) => cell(month, categoryId) ?? 0)));
+
+  function amountCell(cents, label, className, filters) {
+    if (cents === null) return el("td", { class: className });
+    const button = el("button", { type: "button", "aria-label": `${label}: ${formatCents(cents)}` }, formatCents(cents));
+    button.addEventListener("click", () => onFilter(filters));
+    const node = el("td", { class: className }, button);
+    // The square root keeps small categories visible next to a large one such as rent.
+    if (cents > 0 && className !== "total") node.style.setProperty("--heat", `${Math.round(Math.sqrt(Math.min(cents / max, 1)) * 55)}%`);
+    return node;
+  }
+
+  const heads = columns.flatMap(({ categoryId, category, subcategories }) => {
+    const open = openCategories.has(categoryId);
+    const button = el("button", { type: "button", "aria-expanded": open }, category);
+    button.addEventListener("click", () => {
+      if (!openCategories.delete(categoryId)) openCategories.add(categoryId);
+      drawPivot(state, onFilter);
+      $(`pivot-category-${categoryId}`).firstChild.focus();
+    });
+    return [
+      el("th", { scope: "col", id: `pivot-category-${categoryId}` }, button),
+      ...(open ? subcategories.map(({ subcategory }) =>
+        el("th", { scope: "col", class: "sub", "aria-label": `${category} / ${subcategory}` }, subcategory)) : []),
+    ];
+  });
+
+  const body = months.map((month) => {
+    const label = periodLabel(month);
+    const range = periodRange(month, null);
+    const total = byYear[month.slice(0, 4)]?.[Number(month.slice(5)) - 1] ?? null;
+    return el("tr", {},
+      el("th", { scope: "row" }, label),
+      amountCell(total, `Total, ${label}`, "total", range),
+      ...columns.flatMap(({ categoryId, category, subcategories }) => [
+        amountCell(cell(month, categoryId), `${category}, ${label}`, "", { categoryId, ...range }),
+        ...(openCategories.has(categoryId) ? subcategories.map(({ subcategoryId, subcategory }) =>
+          amountCell(cell(month, categoryId, subcategoryId), `${category} / ${subcategory}, ${label}`, "sub", { subcategoryId, ...range })) : []),
+      ]));
+  });
+
+  $("pivot").replaceChildren(
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Month"), el("th", { scope: "col", class: "total" }, "Total"), ...heads)),
+    el("tbody", {}, ...body));
+  $("all-months").onchange = () => drawPivot(state, onFilter);
+}
+
+export function drawCharts(state, onFilter) {
+  if (state.book !== drawnBook) {
+    // Nothing of the other book may stay: ids, names switched off, an open tooltip.
+    openCategories.clear();
+    for (const node of document.querySelectorAll(".chart")) echarts.getInstanceByDom(node)?.dispose();
+    drawnBook = state.book;
+  }
+  const colors = theme();
+  drawMonthly(state, colors, onFilter);
+  drawYearly(state, colors);
+  drawRanking(state, onFilter);
+  drawTrend(state, colors, onFilter);
+  drawPivot(state, onFilter);
+}

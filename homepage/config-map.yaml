@@ -26,6 +26,8 @@ data:
             - href: https://myhomepage.internal/
         - Condo Listings:
             - href: https://myhousescraper.internal/
+        - Finance:
+            - href: https://myfinance.internal/
         - Home Assistant:
             - href: http://10.20.0.167:8123/
         - Prometheus:

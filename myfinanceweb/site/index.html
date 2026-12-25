@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My finance</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="wrap page-header">
+    <h1>My finance</h1>
+    <nav class="segmented" id="books" aria-label="Book">
+      <a href="#finance">Finance</a>
+      <a href="#parents">Parents</a>
+    </nav>
+  </header>
+
+  <div class="wrap state" id="state" role="status">
+    <p id="state-text">Loading…</p>
+    <button type="button" class="button" id="retry" hidden>Try again</button>
+  </div>
+
+  <main class="wrap" id="content" hidden>
+    <section class="controls" aria-label="Period and comparison">
+      <label class="field">
+        <span>Period</span>
+        <select id="period" autocomplete="off"></select>
+      </label>
+      <label class="field">
+        <span>Compare with</span>
+        <select id="compare" autocomplete="off">
+          <option value="last_year">Last year</option>
+          <option value="previous">Previous period</option>
+        </select>
+      </label>
+      <p class="muted">Data through <span id="through"></span></p>
+    </section>
+
+    <section class="summary" aria-label="Summary">
+      <div class="card tile tile-total">
+        <h2>Total</h2>
+        <p class="figure" id="total"></p>
+        <p class="tile-change"><span id="total-change"></span> <span class="muted" id="total-compared"></span></p>
+      </div>
+      <div class="card tile">
+        <h2>Fixed</h2>
+        <p class="figure" id="fixed"></p>
+      </div>
+      <div class="card tile">
+        <h2>Variable</h2>
+        <p class="figure" id="variable"></p>
+      </div>
+    </section>
+
+    <div class="pair">
+      <section class="card" aria-labelledby="monthly-title">
+        <h2 id="monthly-title">Monthly total</h2>
+        <p class="muted">One line per year. Select a point to list its transactions.</p>
+        <div class="legend" id="monthly-legend" role="group" aria-label="Years shown"></div>
+        <div class="chart" id="monthly-chart"></div>
+      </section>
+      <section class="card" aria-labelledby="yearly-title">
+        <h2 id="yearly-title">Yearly totals</h2>
+        <p class="muted">Fixed and variable, with the total above.</p>
+        <div class="chart" id="yearly-chart"></div>
+      </section>
+    </div>
+
+    <div class="pair">
+      <section class="card" aria-labelledby="categories-title">
+        <div class="card-head">
+          <div>
+            <h2 id="categories-title">Categories</h2>
+            <p class="muted" id="categories-sub"></p>
+          </div>
+          <div class="segmented" id="types" role="group" aria-label="Expense type">
+            <button type="button" value="all">All</button>
+            <button type="button" value="fixed">Fixed</button>
+            <button type="button" value="variable">Variable</button>
+          </div>
+        </div>
+        <ol class="ranking" id="ranking"></ol>
+      </section>
+      <section class="card" aria-labelledby="trend-title">
+        <h2 id="trend-title">Category trend</h2>
+        <p class="muted">Select a point to list its transactions, or a name to hide its line.</p>
+        <div class="legend" id="trend-legend" role="group" aria-label="Categories shown"></div>
+        <div class="chart chart-tall" id="trend-chart"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="pivot-title">
+      <div class="card-head">
+        <div>
+          <h2 id="pivot-title">Month by category</h2>
+          <p class="muted">Stronger colour means higher cost. Open a category to see its subcategories.</p>
+        </div>
+        <label class="check"><input type="checkbox" id="all-months" autocomplete="off"> All months</label>
+      </div>
+      <div class="scroll" id="pivot-scroll" tabindex="0" role="region" aria-labelledby="pivot-title">
+        <table class="pivot" id="pivot"></table>
+      </div>
+    </section>
+
+    <section class="card" id="transactions" aria-labelledby="transactions-title">
+      <h2 id="transactions-title" tabindex="-1">Transactions</h2>
+      <div class="filters">
+        <label class="field field-search">
+          <span>Search</span>
+          <input type="search" id="filter-query" placeholder="Merchant, comment or ID" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Category</span>
+          <select id="filter-category" autocomplete="off"></select>
+        </label>
+        <label class="field">
+          <span>Period</span>
+          <select id="filter-period" autocomplete="off"></select>
+        </label>
+        <label class="field">
+          <span>Type</span>
+          <select id="filter-type" autocomplete="off">
+            <option value="all">All types</option>
+            <option value="fixed">Fixed</option>
+            <option value="variable">Variable</option>
+          </select>
+        </label>
+        <button type="button" class="button" id="filter-clear" hidden>Clear filters</button>
+      </div>
+      <p class="muted" id="transactions-count" role="status"></p>
+      <table class="transactions" id="transactions-table">
+        <thead>
+          <tr><th scope="col">Date</th><th scope="col">Merchant</th><th scope="col" class="number">Amount</th><th scope="col">Category</th></tr>
+        </thead>
+        <tbody id="transactions-rows"></tbody>
+      </table>
+      <div class="pager" id="pager">
+        <button type="button" class="button" id="page-newer">Newer</button>
+        <span class="muted" id="page-text"></span>
+        <button type="button" class="button" id="page-older">Older</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="vendor/echarts.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

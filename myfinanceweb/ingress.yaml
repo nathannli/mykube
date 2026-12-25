@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: myfinanceweb
+  namespace: myfinanceweb
+  labels:
+    app: myfinanceweb
+spec:
+  tls:
+  - hosts:
+    - myfinance.internal
+    secretName: myfinanceweb-tls
+  rules:
+  - host: myfinance.internal
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: myfinanceweb
+            port:
+              number: 80

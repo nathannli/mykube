@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myfinanceweb
+  namespace: myfinanceweb
+  labels:
+    app: myfinanceweb
+spec:
+  revisionHistoryLimit: 3
+  replicas: 1
+  selector:
+    matchLabels:
+      app: myfinanceweb
+  template:
+    metadata:
+      labels:
+        app: myfinanceweb
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: rpi5
+      containers:
+      - name: myfinanceweb
+        image: nathannnli/myfinanceweb:v1
+        imagePullPolicy: Always
+        ports:
+        - name: http
+          containerPort: 8000
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 2
+          periodSeconds: 10
+          timeoutSeconds: 2
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          timeoutSeconds: 2
+        env:
+        - name: FINANCE_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: myfinanceweb-secrets
+              key: FINANCE_DATABASE_URL
+        - name: PARENTS_FINANCE_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: myfinanceweb-secrets
+              key: PARENTS_FINANCE_DATABASE_URL
+        - name: SITE_DIR
+          value: /srv/site
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+        volumeMounts:
+        - name: site
+          mountPath: /srv/site
+          readOnly: true
+      volumes:
+      - name: site
+        hostPath:
+          path: /home/nathan/git/mykube/myfinanceweb/site
+          type: Directory
