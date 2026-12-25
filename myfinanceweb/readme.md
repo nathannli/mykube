@@ -43,47 +43,52 @@ The API tests need a disposable Postgres and connect only to `127.0.0.1:5434`. F
 
 ## first deploy
 
-Do the sections below in order, before the first `deploy.sh`. Without the secret the pod cannot start, `deploy.sh` fails after waiting for it, and `deploy-all.sh` stops there.
+The Mac commands run in bash from the repo root. In this order:
+
+1. Database role and database secret, from the Mac. These work before the branch is merged.
+2. Merge, push the image from the Mac (see build and deploy), and run `git pull` in `/home/nathan/git/mykube` on `rpi5`.
+3. DNS and TLS. The certificate step needs the pulled `myfinanceweb/` folder on `rpi5`.
+4. `deploy.sh`, then the check after deploy.
+
+Without the secret or the image the pod cannot start, `deploy.sh` fails after waiting for it, and `deploy-all.sh` stops there.
 
 ## database role
 
-Both databases need the column `expenses.adjusted_cost` first; it comes from the `mypersonalfinance` repo. Then create the role once, in `psql` as a superuser on `rpi5`:
+Both databases need the column `expenses.adjusted_cost` first; it comes from the `mypersonalfinance` repo. Then create the role and store both connection URLs in Bao, on the Mac. The password goes only through stdin, so it stays off the screen and out of process arguments and the shell and `psql` history:
 
-    CREATE ROLE finance_web LOGIN PASSWORD '<password>';
+    db_password="$(openssl rand -hex 24)" &&
+    printf "CREATE ROLE finance_web LOGIN PASSWORD '%s';\n" "$db_password" |
+      ssh rpi5 'sudo -u postgres psql -v ON_ERROR_STOP=1' &&
+      printf 'postgresql://finance_web:%s@10.20.0.167:5432/finance' "$db_password" |
+      bao-create myfinanceweb/FINANCE_DATABASE_URL &&
+      printf 'postgresql://finance_web:%s@10.20.0.167:5432/parents_finance' "$db_password" |
+      bao-create myfinanceweb/PARENTS_FINANCE_DATABASE_URL
 
-To keep the password out of the shell and `psql` history, create the role without it and let `psql` ask for it:
+A failed step stops the rest. If `CREATE ROLE` fails, start over with a new password, because Postgres writes the failed statement to its log. If a `bao-create` fails, repeat only from there, while the variable is still set. When all three have worked:
 
-    CREATE ROLE finance_web LOGIN;
-    \password finance_web
+    unset db_password
 
-Use letters and digits only (for example from `openssl rand -hex 24`), so the password needs no escaping in the URL.
+Apply the grants in both databases, from the Mac:
 
-Apply the grants in both databases, from the repo root on `rpi5`:
+    ssh rpi5 'sudo -u postgres psql -v ON_ERROR_STOP=1 -d finance' < myfinanceweb/db/grants.sql
+    ssh rpi5 'sudo -u postgres psql -v ON_ERROR_STOP=1 -d parents_finance' < myfinanceweb/db/grants.sql
 
-    sudo -u postgres psql -v ON_ERROR_STOP=1 -d finance < myfinanceweb/db/grants.sql
-    sudo -u postgres psql -v ON_ERROR_STOP=1 -d parents_finance < myfinanceweb/db/grants.sql
-
-Allow the pod network in `/etc/postgresql/19/main/pg_hba.conf`:
+Allow the pod network in `/etc/postgresql/19/main/pg_hba.conf` on `rpi5`:
 
     host finance,parents_finance finance_web 10.42.0.0/16 scram-sha-256
 
-Check the file, and reload only if the first query returns no rows:
+Check the file in `psql` as a superuser, and reload only if the first query returns no rows:
 
     SELECT line_number, error FROM pg_hba_file_rules WHERE error IS NOT NULL;
     SELECT pg_reload_conf();
 
-The dumps from `cron-scripts/pg-backup.sh` hold the grants but not the role or its password. On a new server, create the role before restoring a dump, or the grants in it fail.
+The dumps from `cron-scripts/pg-backup.sh` hold the grants but not the role or its password. On a new server, create the role before restoring a dump, or the grants in it fail. Use the password from the URLs in Bao, not a new one.
 
 ## database secret
 
-The pod reads `FINANCE_DATABASE_URL` and `PARENTS_FINANCE_DATABASE_URL` from the secret `myfinanceweb-secrets` in namespace `myfinanceweb`. The secret is not in git. The values are in Bao and look like `postgresql://finance_web:<password>@10.20.0.167:5432/finance`; the host is the address of `rpi5`, because `localhost` would be the pod itself.
+The pod reads `FINANCE_DATABASE_URL` and `PARENTS_FINANCE_DATABASE_URL` from the secret `myfinanceweb-secrets` in namespace `myfinanceweb`. The secret is not in git. The values are the two URLs stored in Bao above. Their host is the address of `rpi5`, because `localhost` would be the pod itself.
 
-Run these commands on the Mac, which has the `bao-create` and `bao-get` helpers. `bao-create` asks for the value without showing it:
-
-    bao-create myfinanceweb/FINANCE_DATABASE_URL
-    bao-create myfinanceweb/PARENTS_FINANCE_DATABASE_URL
-
-Create or update the secret on `rpi5`. Send both values in one command, because applying a secret with one key removes the other:
+Create or update the secret from the Mac, which has the `bao-get` helper. Send both values in one command, because applying a secret with one key removes the other:
 
     ssh rpi5 'export KUBECONFIG=$HOME/.kube/config; kubectl get namespace myfinanceweb || kubectl create namespace myfinanceweb'
     finance_url="$(bao-get myfinanceweb/FINANCE_DATABASE_URL)" &&
@@ -121,8 +126,19 @@ Build and push the Flask image when `app/server.py` or `app/requirements.txt` ch
     cd app
     ./dockerbuild.sh v1
 
-The tag must match `image` in `deployment.yaml`. Get the updated files to `rpi5` (commit and pull, or copy them), then run on `rpi5` from the repo checkout:
+The tag must match `image` in `deployment.yaml`. The image must be pushed, and `rpi5` must have the updated files (commit and pull, or copy them), before you run on `rpi5` from the repo checkout:
 
     ./myfinanceweb/deploy.sh
 
 Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myfinance.internal/`. Changes to `site/` show up without a restart because the folder is mounted from `rpi5`.
+
+### check after deploy
+
+A finished rollout does not prove that data loads, because the probes never touch the databases. Request both books on `rpi5`; this prints only the status codes:
+
+    for book in finance parents_finance; do
+      curl -s -o /dev/null -w "$book %{http_code}\n" --cacert ~/.local/share/mkcert/rootCA.pem \
+        --resolve myfinance.internal:443:10.20.0.167 "https://myfinance.internal/api/books/$book"
+    done
+
+Both must be `200`. `503` means the database part failed: check the role, grants, `pg_hba.conf`, and secret. `000` means no connection or a certificate problem.
