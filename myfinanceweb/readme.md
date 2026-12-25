@@ -1,0 +1,128 @@
+# myfinanceweb
+
+Website that replaces the two Metabase finance dashboards. A small Flask app (`nathannnli/myfinanceweb`) serves the page and reads the `finance` and `parents_finance` Postgres databases on `rpi5`. The page calls each database a book.
+
+**There is no login.** Everyone on the home network or VPN can read both books, and will be able to change them once editing ships. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
+
+## layout
+
+- `site/`: page files. `logic.js` holds all calculations, `charts.js` the charts, `transactions.js` the table, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
+- `app/`: Flask server (`server.py`), its tests, `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`. The image holds only the server and its requirements.
+- `db/grants.sql`: grants for the database role `finance_web`, used by the tests and on the live server.
+- `tests/`: tests for `logic.js`.
+- `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5`. The service is `ClusterIP`, so the ingress host `myfinance.internal` is the only way in from outside the cluster.
+- `deploy.sh`: creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
+
+## data
+
+- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}` with every row of that database. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null.
+- `GET /healthz`: checks both databases.
+
+The Kubernetes probes use `/`, never `/healthz`. `/healthz` can take 10 seconds when the databases do not answer, and a database outage must not restart the app.
+
+### edit rules
+
+The page is read-only for now. These rules hold for every change to an amount:
+
+- An edited amount goes to `expenses.adjusted_cost`.
+- `cost` is never overwritten. The statement loader uses it to recognize transactions that are already loaded.
+- Reports use `COALESCE(adjusted_cost, cost)`.
+
+`db/grants.sql` enforces this: `finance_web` can read, and can update only the category, subcategory, and `adjusted_cost` of a transaction.
+
+## tests
+
+The API tests need a disposable Postgres and connect only to `127.0.0.1:5434`. From the repo root:
+
+    node --test myfinanceweb/tests/
+
+    docker run --rm -d --name myfinanceweb-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5434:5432 postgres:19
+    until docker exec myfinanceweb-test pg_isready -q -h 127.0.0.1; do sleep 1; done
+    (cd myfinanceweb/app && uv run --no-project --python 3.13 --with-requirements requirements.txt python -m unittest -v)
+    docker stop myfinanceweb-test
+
+## first deploy
+
+Do the sections below in order, before the first `deploy.sh`. Without the secret the pod cannot start, `deploy.sh` fails after waiting for it, and `deploy-all.sh` stops there.
+
+## database role
+
+Both databases need the column `expenses.adjusted_cost` first; it comes from the `mypersonalfinance` repo. Then create the role once, in `psql` as a superuser on `rpi5`:
+
+    CREATE ROLE finance_web LOGIN PASSWORD '<password>';
+
+To keep the password out of the shell and `psql` history, create the role without it and let `psql` ask for it:
+
+    CREATE ROLE finance_web LOGIN;
+    \password finance_web
+
+Use letters and digits only (for example from `openssl rand -hex 24`), so the password needs no escaping in the URL.
+
+Apply the grants in both databases, from the repo root on `rpi5`:
+
+    sudo -u postgres psql -v ON_ERROR_STOP=1 -d finance < myfinanceweb/db/grants.sql
+    sudo -u postgres psql -v ON_ERROR_STOP=1 -d parents_finance < myfinanceweb/db/grants.sql
+
+Allow the pod network in `/etc/postgresql/19/main/pg_hba.conf`:
+
+    host finance,parents_finance finance_web 10.42.0.0/16 scram-sha-256
+
+Check the file, and reload only if the first query returns no rows:
+
+    SELECT line_number, error FROM pg_hba_file_rules WHERE error IS NOT NULL;
+    SELECT pg_reload_conf();
+
+The dumps from `cron-scripts/pg-backup.sh` hold the grants but not the role or its password. On a new server, create the role before restoring a dump, or the grants in it fail.
+
+## database secret
+
+The pod reads `FINANCE_DATABASE_URL` and `PARENTS_FINANCE_DATABASE_URL` from the secret `myfinanceweb-secrets` in namespace `myfinanceweb`. The secret is not in git. The values are in Bao and look like `postgresql://finance_web:<password>@10.20.0.167:5432/finance`; the host is the address of `rpi5`, because `localhost` would be the pod itself.
+
+Run these commands on the Mac, which has the `bao-create` and `bao-get` helpers. `bao-create` asks for the value without showing it:
+
+    bao-create myfinanceweb/FINANCE_DATABASE_URL
+    bao-create myfinanceweb/PARENTS_FINANCE_DATABASE_URL
+
+Create or update the secret on `rpi5`. Send both values in one command, because applying a secret with one key removes the other:
+
+    ssh rpi5 'export KUBECONFIG=$HOME/.kube/config; kubectl get namespace myfinanceweb || kubectl create namespace myfinanceweb'
+    finance_url="$(bao-get myfinanceweb/FINANCE_DATABASE_URL)" &&
+      parents_url="$(bao-get myfinanceweb/PARENTS_FINANCE_DATABASE_URL)" &&
+      printf 'FINANCE_DATABASE_URL=%s\nPARENTS_FINANCE_DATABASE_URL=%s\n' "$finance_url" "$parents_url" |
+      ssh rpi5 'export KUBECONFIG=$HOME/.kube/config; kubectl -n myfinanceweb create secret generic myfinanceweb-secrets --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -'
+    unset finance_url parents_url
+
+A running pod keeps the old values until `deploy.sh` restarts it.
+
+## dns and tls
+
+- DNS: `myfinance.internal` is in `unbound/pi.conf` (A `10.20.0.167`, AAAA `fd10:20::167`). Unbound runs on rpi4 (`10.20.0.203`), not on the site host rpi5. Copy the file to rpi4, check it, and restart unbound:
+
+      scp unbound/pi.conf rpi4:/tmp/pi.conf
+      ssh rpi4 'cp /etc/unbound/unbound.conf.d/pi.conf ~/pi.conf.bak'
+      ssh rpi4 'sudo install -m 644 /tmp/pi.conf /etc/unbound/unbound.conf.d/pi.conf && \
+        unbound-checkconf && sudo systemctl restart unbound'
+
+- TLS: the certificate lives on rpi5 and is made with the rpi5 `mkcert` root CA. The client Mac or browser must trust that CA (on rpi5 it is `~/.local/share/mkcert/rootCA.pem`). Create the certificate and secret on rpi5; `deploy.sh` applies `tls-secret.yaml` with the other files:
+
+      cd myfinanceweb
+      mkcert myfinance.internal
+      kubectl get namespace myfinanceweb || kubectl create namespace myfinanceweb
+      kubectl -n myfinanceweb create secret tls myfinanceweb-tls \
+        --cert=myfinance.internal.pem --key=myfinance.internal-key.pem \
+        --dry-run=client -o yaml > tls-secret.yaml
+
+`tls-secret.yaml` and `*.pem` are gitignored and exist only on rpi5. A rebuilt Pi needs a new cert. Without the secret, Traefik uses its default self-signed certificate.
+
+## build and deploy
+
+Build and push the Flask image when `app/server.py` or `app/requirements.txt` changes:
+
+    cd app
+    ./dockerbuild.sh v1
+
+The tag must match `image` in `deployment.yaml`. Get the updated files to `rpi5` (commit and pull, or copy them), then run on `rpi5` from the repo checkout:
+
+    ./myfinanceweb/deploy.sh
+
+Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myfinance.internal/`. Changes to `site/` show up without a restart because the folder is mounted from `rpi5`.

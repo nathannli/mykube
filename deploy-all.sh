@@ -12,6 +12,7 @@ deploy_targets=(
   "headlamp|deploy.sh"
   "homepage|deploy.sh"
   "metabase|deploy.sh"
+  "myfinanceweb|deploy.sh"
   "myhousescraperweb|deploy.sh"
   "prometheus|deploy.sh"
 )
