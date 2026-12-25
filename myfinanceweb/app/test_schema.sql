@@ -1,0 +1,38 @@
+-- Copied from mypersonalfinance/ddl. Both books define these four tables the same way.
+CREATE TABLE categories (
+    id serial NOT NULL,
+    name text NOT NULL,
+    CONSTRAINT categories_pkey PRIMARY KEY (id)
+);
+
+CREATE TABLE expense_type (
+    id serial NOT NULL,
+    type character varying NOT NULL,
+    CONSTRAINT expense_type_pkey PRIMARY KEY (id),
+    CONSTRAINT expense_type_type_key UNIQUE (type)
+);
+
+CREATE TABLE subcategories (
+    id serial NOT NULL,
+    name text NOT NULL,
+    category_id integer NOT NULL,
+    expense_type_id integer NOT NULL DEFAULT 1,
+    CONSTRAINT subcategories_pkey PRIMARY KEY (id),
+    CONSTRAINT subcategories_category_id_fkey FOREIGN KEY (category_id) REFERENCES categories (id),
+    CONSTRAINT subcategories_expense_type_id_fkey FOREIGN KEY (expense_type_id) REFERENCES expense_type (id)
+);
+
+CREATE TABLE expenses (
+    id serial NOT NULL,
+    date date NOT NULL,
+    merchant text NOT NULL,
+    category_id integer NOT NULL,
+    subcategory_id integer NOT NULL,
+    cost numeric(10,2) NOT NULL,
+    comments text,
+    adjusted_cost numeric(10,2),
+    CONSTRAINT expenses_pkey PRIMARY KEY (id),
+    CONSTRAINT expenses_date_merchant_cost_key UNIQUE (date, merchant, cost),
+    CONSTRAINT expenses_category_id_fkey FOREIGN KEY (category_id) REFERENCES categories (id),
+    CONSTRAINT expenses_subcategory_id_fkey FOREIGN KEY (subcategory_id) REFERENCES subcategories (id)
+);
