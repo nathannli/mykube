@@ -165,14 +165,24 @@ export function categoryTrend(rows, year) {
   }));
 }
 
-export function pivot(rows, monthLimit) {
+export function pivot(rows, monthLimit, { month = null, year = null } = {}) {
   const months = [];
-  if (rows.length > 0) {
+  const selectedMonth = month ? pad(Number(month)) : null;
+  if (selectedMonth || year) {
+    if (selectedMonth && year) {
+      months.push(`${year}-${selectedMonth}`);
+    } else if (year) {
+      for (let number = 12; number >= 1; number--) months.push(`${year}-${pad(number)}`);
+    } else {
+      for (const item of periodOptions(rows).years) months.push(`${item}-${selectedMonth}`);
+    }
+  } else if (rows.length > 0) {
     const newest = rows[0].month;
     const oldest = monthLimit === null ? rows.at(-1).month : shiftMonth(newest, 1 - monthLimit);
-    for (let month = newest; month >= oldest; month = shiftMonth(month, -1)) months.push(month);
+    for (let cursor = newest; cursor >= oldest; cursor = shiftMonth(cursor, -1)) months.push(cursor);
   }
-  const shown = rows.filter((row) => row.month >= months.at(-1));
+  const monthSet = new Set(months);
+  const shown = rows.filter((row) => monthSet.has(row.month));
   const cells = new Map([
     ...sumBy(shown, (row) => `${row.month}/${row.categoryId}`),
     ...sumBy(shown, (row) => `${row.month}/${row.categoryId}/${row.subcategoryId}`),

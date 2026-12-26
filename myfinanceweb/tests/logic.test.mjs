@@ -194,6 +194,27 @@ test("pivot: monthLimit counts calendar months back from the newest, null means 
   assert.deepEqual(all.columns.map((c) => c.category), ["Food", "Home", "Travel"]);
 });
 
+test("pivot: month and year filters select matching months", () => {
+  const rows = rowsOf(
+    tx(1, "2026-12-05", 100, RENT), tx(2, "2026-11-05", 10, GROCERY),
+    tx(3, "2025-12-05", 60, GROCERY), tx(4, "2024-12-31", 50, RAIL),
+  );
+  const monthOnly = pivot(rows, null, { month: "12" });
+  assert.deepEqual(monthOnly.months, ["2026-12", "2025-12", "2024-12"]);
+  assert.deepEqual(monthOnly.columns.map((c) => c.category), ["Food", "Home", "Travel"]);
+
+  const yearOnly = pivot(rows, null, { year: "2025" });
+  assert.equal(yearOnly.months.length, 12);
+  assert.equal(yearOnly.months[0], "2025-12");
+  assert.equal(yearOnly.months.at(-1), "2025-01");
+  assert.deepEqual(yearOnly.columns.map((c) => c.category), ["Food"]);
+
+  const both = pivot(rows, null, { month: "12", year: "2026" });
+  assert.deepEqual(both.months, ["2026-12"]);
+  assert.equal(both.cell("2026-12", HOME), 100);
+  assert.equal(both.cell("2026-11", HOME), null);
+});
+
 test("pivot: the two Other subcategories stay in separate columns", () => {
   const { columns, cell } = pivot(rowsOf(
     tx(1, "2026-12-05", 100, HOME_OTHER), tx(2, "2026-12-06", 7, FOOD_OTHER), tx(3, "2026-12-07", 20, GROCERY),

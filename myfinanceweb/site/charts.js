@@ -1,7 +1,8 @@
-/* global echarts */
 import {
   categoryTrend, comparisonRange, dataThrough, formatCents, monthlyByYear, periodRange, pivot, rankCategories, yearlyTotals,
 } from "./logic.js";
+
+const echarts = globalThis.echarts;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HUES = 8;
@@ -34,8 +35,12 @@ export function changeText({ cents, percent }, compareCents, withAmount = false)
   if (cents !== 0 && compareCents === 0) return el("span", { class: "change" }, "new");
   const amount = `${cents > 0 ? "+" : ""}${formatCents(cents)}`;
   const share = percent === null ? null : `${PERCENT.format(percent)}%`;
-  const text = share === null ? amount : withAmount ? `${amount} (${share})` : share;
-  return el("span", { class: `change ${cents > 0 ? "up" : cents < 0 ? "down" : ""}` }, text);
+  let text = amount;
+  if (share !== null) text = withAmount ? `${amount} (${share})` : share;
+  let direction = "";
+  if (cents > 0) direction = "up";
+  else if (cents < 0) direction = "down";
+  return el("span", { class: `change ${direction}` }, text);
 }
 
 // ECharts
@@ -214,7 +219,7 @@ function drawRanking(state, onFilter) {
 }
 
 function drawPivot(state, onFilter) {
-  const { months, columns, cell } = pivot(state.rows, $("all-months").checked ? null : 24);
+  const { months, columns, cell } = pivot(state.rows, null, { month: state.pivotMonth, year: state.pivotYear });
   const byYear = monthlyByYear(state.rows);
   const max = Math.max(1, ...months.flatMap((month) => columns.map(({ categoryId }) => cell(month, categoryId) ?? 0)));
 
@@ -260,7 +265,6 @@ function drawPivot(state, onFilter) {
   $("pivot").replaceChildren(
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Month"), el("th", { scope: "col", class: "total" }, "Total"), ...heads)),
     el("tbody", {}, ...body));
-  $("all-months").onchange = () => drawPivot(state, onFilter);
 }
 
 export function drawCharts(state, onFilter) {

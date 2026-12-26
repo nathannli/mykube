@@ -269,6 +269,25 @@ main {
   margin-left: auto;
 }
 
+.pivot-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pivot-filter select {
+  height: 36px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}
+
 .card-expand {
   flex: none;
   height: 34px;
@@ -778,7 +797,7 @@ table {
 
 @media (max-width: 600px) {
   /* Below 16px, iOS zooms the page when a field gets the focus. */
-  .field select, .field input, .editor input {
+  .field select, .field input, .editor input, .pivot-filter select {
     font-size: 16px;
   }
 
