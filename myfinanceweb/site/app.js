@@ -14,6 +14,8 @@ const $ = (id) => document.getElementById(id);
 let request = null;
 let loaded = null; // the payload behind state.rows
 let lastUndo = null; // the changes that undo the last save
+let expandedCard = null;
+let inertNodes = [];
 
 function showState(text, canRetry = false) {
   $("state").hidden = text === null;
@@ -101,9 +103,53 @@ export function setFilters(filters) {
 }
 
 function showTransactions(filters) {
+  if (expandedCard) setExpanded(expandedCard, false);
   setFilters(filters);
   $("transactions-title").focus({ preventScroll: true });
   $("transactions").scrollIntoView();
+}
+
+function cardTitle(card) {
+  const id = card.getAttribute("aria-labelledby");
+  return (id && document.getElementById(id)?.textContent) || "card";
+}
+
+function setExpanded(card, expanded) {
+  const button = card.querySelector(".card-expand");
+  if (!button) return;
+  if (expanded) {
+    if (expandedCard) setExpanded(expandedCard, false);
+    for (let node = card; node !== document.body; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && !sibling.inert) {
+          sibling.inert = true;
+          inertNodes.push(sibling);
+        }
+      }
+    }
+    expandedCard = card;
+    card.classList.add("is-expanded");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    document.body.classList.add("has-expanded-card");
+    card.scrollTop = 0;
+    button.textContent = "Close";
+    button.setAttribute("aria-expanded", "true");
+    button.setAttribute("aria-label", `Close ${cardTitle(card)}`);
+    button.focus({ preventScroll: true });
+    return;
+  }
+  if (expandedCard === card) expandedCard = null;
+  for (const node of inertNodes) node.inert = false;
+  inertNodes = [];
+  card.classList.remove("is-expanded");
+  card.removeAttribute("role");
+  card.removeAttribute("aria-modal");
+  document.body.classList.remove("has-expanded-card");
+  card.scrollTop = 0;
+  button.textContent = "Expand";
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
 }
 
 export function applyBook(book, payload) {
@@ -247,4 +293,27 @@ window.addEventListener("hashchange", (event) => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (state.rows.length > 0) drawDashboard();
 });
+
+for (const card of document.querySelectorAll("main section.card")) {
+  const button = card.querySelector(".card-expand");
+  if (!button) continue;
+  button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setExpanded(card, !card.classList.contains("is-expanded"));
+  });
+  card.addEventListener("click", (event) => {
+    if (expandedCard === card) return;
+    if (event.target.closest("button, a, input, select, textarea, label, .editor, .choices")) return;
+    setExpanded(card, true);
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !expandedCard || document.querySelector(".editor")) return;
+  const card = expandedCard;
+  setExpanded(card, false);
+  card.querySelector(".card-expand").focus({ preventScroll: true });
+}, true);
+
 loadBook();

@@ -104,18 +104,22 @@ function drawLines(id, option, shown, onPoint) {
   const chosen = chart.getOption()?.legend?.[0].selected;
   chart.setOption({ ...option, legend: { show: false, selected: { ...shown, ...chosen } } }, { notMerge: true });
   // A point is only 8px wide and ECharts reports no click next to it, so a finger would miss: take the nearest one.
-  chart.getDom().onclick = ({ clientX, clientY }) => {
+  chart.getDom().onclick = (event) => {
     const box = chart.getDom().getBoundingClientRect();
     let nearest = { distance: CLICK_RADIUS };
     for (const { id: seriesId, data } of option.series.filter((line) => isShown(line.name))) {
       data.forEach((value, index) => {
         if (value === "-") return;
         const [x, y] = chart.convertToPixel({ seriesId }, [index, value]);
-        const distance = Math.hypot(box.left + x - clientX, box.top + y - clientY);
+        const distance = Math.hypot(box.left + x - event.clientX, box.top + y - event.clientY);
         if (distance < nearest.distance) nearest = { distance, seriesId, index };
       });
     }
-    if (nearest.seriesId) onPoint(nearest.seriesId, nearest.index);
+    if (nearest.seriesId) {
+      // Point clicks filter transactions; they must not also expand the card.
+      event.stopPropagation();
+      onPoint(nearest.seriesId, nearest.index);
+    }
   };
   $(`${id}-legend`).replaceChildren(...option.series.map(({ name, color, lineStyle }) => {
     const key = el("span", { class: "key" });
