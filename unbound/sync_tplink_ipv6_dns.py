@@ -82,7 +82,7 @@ def verify_dns_server(addr: str, timeout_s: int = 180) -> bool:
     while time.time() < deadline:
         try:
             out = subprocess.check_output(
-                ["dig", "+time=2", "+tries=1", f"@{addr}", "mymetabase.internal", "A", "+short"],
+                ["dig", "+time=2", "+tries=1", f"@{addr}", "myhomepage.internal", "A", "+short"],
                 text=True,
                 stderr=subprocess.DEVNULL,
             ).strip()
