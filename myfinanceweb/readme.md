@@ -1,8 +1,8 @@
 # myfinanceweb
 
-Website that replaces the two Metabase finance dashboards. A small Flask app (`nathannnli/myfinanceweb`) serves the page and reads the `finance` and `parents_finance` Postgres databases on `rpi5`. The page calls each database a book.
+Website that replaces the two Metabase finance dashboards. A small Flask app (`nathannnli/myfinanceweb`) serves the page, and reads and edits the `finance` and `parents_finance` Postgres databases on `rpi5`. The page calls each database a book.
 
-**There is no login.** Everyone on the home network or VPN can read both books, and will be able to change them once editing ships. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
+**There is no login.** Everyone on the home network or VPN can read and change both books. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
 
 ## layout
 
@@ -16,13 +16,24 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 ## data
 
 - `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null.
+- `POST /api/books/<book>/edit`, where `<book>` is `finance` or `parents_finance`: body `{changes: [{id, from, to}]}`, with 1 to 500 changes and no repeated ID. `from` and `to` are each `{subcategory_id, adjusted_cents}`. An `adjusted_cents` equal to the original amount is stored as null. All changes apply in one transaction, or none do. Returns `{updated}`, the number of changed rows. To undo, send the same request with `from` and `to` swapped.
 - `GET /healthz`: checks both databases.
+
+Errors of the edit request:
+
+| status | meaning |
+|---|---|
+| 400 | malformed body, repeated ID, unknown subcategory, or an amount that is not whole cents or does not fit the column |
+| 403 | the request did not come from the app's own page |
+| 404 | unknown book |
+| 409 | a row is missing or no longer matches `from`; nothing was changed |
+| 503 | database unavailable |
 
 The Kubernetes probes use `/`, never `/healthz`. `/healthz` can take 10 seconds when the databases do not answer, and a database outage must not restart the app.
 
 ### edit rules
 
-The page is read-only for now. These rules hold for every change to an amount:
+The transactions table edits the category and amount of one transaction, or the category of several ticked ones. Undo reverses the last save, until the page is reloaded or the book is switched. These rules hold for every change to an amount:
 
 - An edited amount goes to `expenses.adjusted_cost`.
 - `cost` is never overwritten. The statement loader uses it to recognize transactions that are already loaded.
@@ -123,8 +134,8 @@ A running pod keeps the old values until `deploy.sh` restarts it.
 
 Build and push the Flask image when `app/server.py` or `app/requirements.txt` changes:
 
-    cd app
-    ./dockerbuild.sh v1
+    cd myfinanceweb/app
+    ./dockerbuild.sh v3
 
 The tag must match `image` in `deployment.yaml`. The image must be pushed, and `rpi5` must have the updated files (commit and pull, or copy them), before you run on `rpi5` from the repo checkout:
 

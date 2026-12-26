@@ -128,12 +128,24 @@
         <button type="button" class="button" id="filter-clear" hidden>Clear filters</button>
       </div>
       <p class="muted" id="transactions-count" role="status"></p>
+      <fieldset class="editing" id="editing">
       <table class="transactions" id="transactions-table">
         <thead>
-          <tr><th scope="col">Date</th><th scope="col">Merchant</th><th scope="col" class="number">Amount</th><th scope="col">Category</th></tr>
+          <tr><th class="tick"><label class="check"><input type="checkbox" id="tick-all" autocomplete="off" aria-label="Select all shown"><span>Select all shown</span></label></th><th scope="col">Date</th><th scope="col">Merchant</th><th scope="col" class="number">Amount</th><th scope="col">Category</th></tr>
         </thead>
         <tbody id="transactions-rows"></tbody>
       </table>
+      <div class="edit-bar" id="edit-bar">
+        <div class="edit-group" id="selection" hidden>
+          <span id="selection-count"></span>
+          <button type="button" class="button" id="change-category" aria-expanded="false">Change category</button>
+        </div>
+        <div class="edit-group">
+          <span id="edit-status" role="status"></span>
+          <button type="button" class="button" id="edit-action" hidden></button>
+        </div>
+      </div>
+      </fieldset>
       <div class="pager" id="pager">
         <button type="button" class="button" id="page-newer">Newer</button>
         <span class="muted" id="page-text"></span>

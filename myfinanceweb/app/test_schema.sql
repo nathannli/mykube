@@ -1,4 +1,4 @@
--- Copied from mypersonalfinance/ddl. Both books define these four tables the same way.
+-- Copied from mypersonalfinance/ddl. Both books define these tables the same way.
 CREATE TABLE categories (
     id serial NOT NULL,
     name text NOT NULL,
@@ -35,4 +35,13 @@ CREATE TABLE expenses (
     CONSTRAINT expenses_date_merchant_cost_key UNIQUE (date, merchant, cost),
     CONSTRAINT expenses_category_id_fkey FOREIGN KEY (category_id) REFERENCES categories (id),
     CONSTRAINT expenses_subcategory_id_fkey FOREIGN KEY (subcategory_id) REFERENCES subcategories (id)
+);
+
+-- finance_web must not be able to write here.
+CREATE TABLE merchant_name_auto_match (
+    id serial NOT NULL,
+    merchant_name text NOT NULL,
+    merchant_category text NOT NULL,
+    merchant_subcategory text NOT NULL,
+    CONSTRAINT merchant_name_auto_match_pkey PRIMARY KEY (id)
 );

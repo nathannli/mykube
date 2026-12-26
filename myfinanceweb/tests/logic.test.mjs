@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildRows, dataThrough, periodOptions, periodRange, comparisonRange, totals, change,
   rankCategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
-  parseCents, formatCents,
+  parseCents, formatCents, changeFor, undoOf, applyToBook,
 } from "../site/logic.js";
 
 // Category and subcategory ids overlap on purpose, as they do in the database.
@@ -267,4 +267,49 @@ test("empty book", () => {
   }
   assert.deepEqual(totals(rows, DEC), { count: 0, total: 0, fixed: 0, variable: 0 });
   assert.deepEqual([rankCategories(rows, DEC, NOV, "all"), monthlyByYear(rows), yearlyTotals(rows), categoryTrend(rows, "2026")], [[], {}, [], []]);
+});
+
+test("changeFor: a missing key keeps the row's value, 0 is a value", () => {
+  const [row] = rowsOf(tx(9, "2026-12-01", 4500, GROCERY, { adjusted_cents: 4000 }));
+  assert.deepEqual(changeFor(row, { subcategoryId: RAIL }), {
+    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000 }, to: { subcategory_id: RAIL, adjusted_cents: 4000 },
+  });
+  assert.deepEqual(changeFor(row, { adjustedCents: 0 }), {
+    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000 }, to: { subcategory_id: GROCERY, adjusted_cents: 0 },
+  });
+});
+
+test("changeFor: the original amount and null both clear the edit", () => {
+  const [row] = rowsOf(tx(9, "2026-12-01", 4500, GROCERY, { adjusted_cents: 0 }));
+  assert.equal(changeFor(row, { adjustedCents: row.costCents }).to.adjusted_cents, null);
+  assert.equal(changeFor(row, { adjustedCents: null }).to.adjusted_cents, null);
+});
+
+test("undoOf: an amount that was not edited goes back to null, not to the original amount", () => {
+  const before = book(tx(9, "2026-12-01", 4500, GROCERY));
+  const [row] = buildRows(before);
+  const edit = [changeFor(row, { adjustedCents: 0 })];
+  assert.deepEqual(undoOf(edit), [{
+    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 0 }, to: { subcategory_id: GROCERY, adjusted_cents: null },
+  }]);
+  const [edited] = buildRows(applyToBook(before, edit));
+  assert.equal(undoOf([changeFor(edited, { adjustedCents: edited.costCents })])[0].from.adjusted_cents, null);
+});
+
+test("applyToBook: undo restores rows that had different values", () => {
+  const before = book(
+    tx(1, "2026-12-01", 100, GROCERY), tx(2, "2026-12-02", 200, RENT, { adjusted_cents: 50 }), tx(3, "2026-12-03", 300, RENT),
+  );
+  const changes = buildRows(before).filter((row) => row.id !== 3).map((row) => changeFor(row, { subcategoryId: RAIL, adjustedCents: 7 }));
+  const after = applyToBook(before, changes);
+  assert.deepEqual(after.transactions.map((item) => [item.subcategory_id, item.adjusted_cents]), [[RAIL, 7], [RAIL, 7], [RENT, null]]);
+  assert.deepEqual(applyToBook(after, undoOf(changes)), before);
+});
+
+test("applyToBook: the rows show the new category, type and cents, and the input book is not changed", () => {
+  const before = book(tx(1, "2026-12-01", 100, GROCERY));
+  const copy = structuredClone(before);
+  const [row] = buildRows(applyToBook(before, [changeFor(buildRows(before)[0], { subcategoryId: RENT, adjustedCents: 0 })]));
+  assert.deepEqual([row.label, row.categoryId, row.type, row.cents, row.costCents], ["Home / Rent", HOME, "fixed", 0, 100]);
+  assert.deepEqual(before, copy);
 });

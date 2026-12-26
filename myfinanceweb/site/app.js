@@ -1,5 +1,5 @@
 import {
-  buildRows, change, comparisonRange, dataThrough, filterRows, formatCents, periodOptions, periodRange, totals,
+  applyToBook, buildRows, change, comparisonRange, dataThrough, filterRows, formatCents, periodOptions, periodRange, totals, undoOf,
 } from "./logic.js";
 import { changeText, drawCharts, el, periodLabel } from "./charts.js";
 import { drawTransactions } from "./transactions.js";
@@ -12,6 +12,8 @@ export const state = {
 
 const $ = (id) => document.getElementById(id);
 let request = null;
+let loaded = null; // the payload behind state.rows
+let lastUndo = null; // the changes that undo the last save
 
 function showState(text, canRetry = false) {
   $("state").hidden = text === null;
@@ -68,7 +70,7 @@ function drawFiltered() {
   $("filter-period").value = !start ? "" : start.slice(0, 7) === end.slice(0, 7) ? start.slice(0, 7) : start.slice(0, 4);
   $("filter-type").value = type ?? "all";
   $("filter-clear").hidden = !(query || categoryId || subcategoryId || start || (type ?? "all") !== "all");
-  drawTransactions(state, filterRows(state.rows, state.filters));
+  drawTransactions(state, filterRows(state.rows, state.filters), save);
 }
 
 export function setFilters(filters) {
@@ -84,6 +86,7 @@ function showTransactions(filters) {
 
 export function applyBook(book, payload) {
   if (book !== state.book) return;
+  loaded = payload;
   const { transactions, ...taxonomy } = payload;
   state.rows = buildRows(payload);
   state.taxonomy = taxonomy;
@@ -99,6 +102,59 @@ export function applyBook(book, payload) {
   drawFiltered();
 }
 
+function showEditStatus(text, action = "", onAction = null) {
+  $("edit-status").textContent = text;
+  $("edit-action").textContent = action;
+  $("edit-action").hidden = !action;
+  // The button is back at once after a quick save, so the second half of a double click must not reverse the undo.
+  $("edit-action").onclick = (event) => {
+    if (event.detail < 2) onAction();
+  };
+  $("edit-bar").classList.toggle("has-status", text !== "");
+}
+
+function setSaving(saving) {
+  $("editing").disabled = saving;
+  $("books").inert = saving;
+}
+
+// `openerId` is the control that gets the focus after the save.
+async function save(changes, openerId) {
+  if ($("editing").disabled) return;
+  const { book } = state;
+  const focused = document.activeElement;
+  setSaving(true);
+  showEditStatus("Saving…");
+  let status = null;
+  try {
+    ({ status } = await fetch(`api/books/${book}/edit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ changes }),
+    }));
+  } catch (error) {
+    console.error(error);
+  }
+  setSaving(false);
+
+  const undo = () => save(lastUndo, "edit-action");
+  if (status === 200) {
+    lastUndo = undoOf(changes);
+    applyBook(book, applyToBook(loaded, changes));
+    showEditStatus("Saved.", "Undo", undo);
+  } else if (status === 409) {
+    showEditStatus("This transaction changed since the page loaded. Reload to continue.", "Reload", loadBook);
+  } else {
+    showEditStatus("Not saved. Try again.", lastUndo ? "Undo last save" : "", undo);
+  }
+  // Disabling a control drops its focus. Focus that moved somewhere else during the save stays there.
+  if (document.activeElement === document.body || $("editing").contains(document.activeElement)) {
+    const target = status === 200 ? $(openerId) : focused;
+    target?.focus({ preventScroll: true });
+    if (document.activeElement !== target) $("transactions-title").focus({ preventScroll: true });
+  }
+}
+
 async function loadBook() {
   request?.abort();
   request = new AbortController();
@@ -110,6 +166,8 @@ async function loadBook() {
     if (BOOKS[link.hash] === book) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  lastUndo = null;
+  showEditStatus("");
   showState("Loading…");
   try {
     const response = await fetch(`api/books/${book}`, { signal });
@@ -155,8 +213,15 @@ $("filter-clear").addEventListener("click", () => {
   $("transactions-title").focus({ preventScroll: true }); // the button hides itself
 });
 
+$("edit-action").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.repeat) event.preventDefault(); // a held Enter clicks again and again
+});
 $("retry").addEventListener("click", loadBook);
-window.addEventListener("hashchange", loadBook);
+window.addEventListener("hashchange", (event) => {
+  // The back button still works during a save, and the book must not change under it.
+  if ($("editing").disabled) history.replaceState(null, "", event.oldURL);
+  else loadBook();
+});
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (state.rows.length > 0) drawDashboard();
 });

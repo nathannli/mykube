@@ -9,6 +9,7 @@ from typing import Any
 import psycopg
 from flask import Flask, abort, jsonify, request, send_from_directory
 from psycopg.rows import dict_row
+from werkzeug.exceptions import HTTPException
 
 BOOKS = {"finance": "FINANCE_DATABASE_URL", "parents_finance": "PARENTS_FINANCE_DATABASE_URL"}
 
@@ -32,7 +33,29 @@ QUERIES = {
     """,
 }
 
+# Updates no row when the row is missing or no longer matches the `from` values.
+EDIT = """
+    UPDATE expenses e
+    SET subcategory_id = s.id, category_id = s.category_id,
+        adjusted_cost = NULLIF(%(to_cents)s::numeric / 100, e.cost)
+    FROM subcategories s
+    WHERE s.id = %(to_subcategory)s AND e.id = %(id)s
+      AND e.subcategory_id = %(from_subcategory)s
+      AND e.adjusted_cost IS NOT DISTINCT FROM %(from_cents)s::numeric / 100
+"""
+
+MAX_CHANGES = 500
+MAX_CENTS = 9_999_999_999  # numeric(10,2)
+
 app = Flask(__name__, static_folder=None)
+
+
+class BadChange(ValueError):
+    """The request is malformed or names an unknown subcategory."""
+
+
+class Conflict(Exception):
+    """A row is missing or no longer matches `from`."""
 
 
 def _database_url(book: str) -> str:
@@ -50,6 +73,49 @@ def load_book(book: str) -> dict[str, list[dict[str, Any]]]:
             key: conn.execute(query, {"since": SINCE.get(book)} if key == "transactions" else None).fetchall()
             for key, query in QUERIES.items()
         }
+
+
+def parse_changes(body: object) -> list[dict[str, Any]]:
+    """Return the parameters of EDIT for each change."""
+    changes = body.get("changes") if isinstance(body, dict) else None
+    if not isinstance(changes, list) or not 1 <= len(changes) <= MAX_CHANGES:
+        raise BadChange(f"changes must be a list of 1 to {MAX_CHANGES} items")
+    try:
+        parsed = [
+            {
+                "id": change["id"],
+                "from_subcategory": change["from"]["subcategory_id"],
+                "from_cents": change["from"]["adjusted_cents"],
+                "to_subcategory": change["to"]["subcategory_id"],
+                "to_cents": change["to"]["adjusted_cents"],
+            }
+            for change in changes
+        ]
+    except (KeyError, TypeError):
+        raise BadChange("a change needs id, from and to, each with subcategory_id and adjusted_cents") from None
+    for change in parsed:
+        # type() and not isinstance(), because True is an int.
+        if any(type(change[key]) is not int for key in ("id", "from_subcategory", "to_subcategory")):
+            raise BadChange("id and subcategory_id must be integers")
+        for cents in (change["from_cents"], change["to_cents"]):
+            if cents is not None and (type(cents) is not int or abs(cents) > MAX_CENTS):
+                raise BadChange("adjusted_cents must be null or whole cents that fit the column")
+    if len({change["id"] for change in parsed}) != len(parsed):
+        raise BadChange("an id is repeated")
+    return parsed
+
+
+def apply_changes(book: str, changes: list[dict[str, Any]]) -> int:
+    """Apply all changes, or none when one of them raises."""
+    # Without a lock timeout, a row locked by another session would block the edit forever.
+    with psycopg.connect(_database_url(book), connect_timeout=5, options="-c lock_timeout=5s") as conn:
+        known = {row[0] for row in conn.execute("SELECT id FROM subcategories")}
+        if any(change["to_subcategory"] not in known for change in changes):
+            raise BadChange("unknown subcategory")
+        for change in changes:
+            if conn.execute(EDIT, change).rowcount != 1:
+                raise Conflict
+    return len(changes)
 
 
 def _database_unavailable(action: str, error: Exception):
@@ -73,6 +139,23 @@ def api_book(book: str):
         return _database_unavailable(f"loading {book}", error)
 
 
+@app.post("/api/books/<book>/edit")
+def api_edit(book: str):
+    if book not in BOOKS:
+        abort(404)
+    # Only the host counts: Traefik ends TLS, so the page's https is http here.
+    if request.headers.get("Origin") not in (f"https://{request.host}", f"http://{request.host}"):
+        abort(403)
+    try:
+        return jsonify({"updated": apply_changes(book, parse_changes(request.get_json(silent=True)))})
+    except BadChange as error:
+        return jsonify({"error": str(error)}), 400
+    except Conflict:
+        return jsonify({"error": "a transaction changed or no longer exists"}), 409
+    except Exception as error:
+        return _database_unavailable(f"editing {book}", error)
+
+
 @app.get("/healthz")
 def healthz():
     for book in BOOKS:
@@ -89,10 +172,14 @@ def site_file(filename: str):
     return send_from_directory(SITE_DIR, filename)
 
 
-@app.errorhandler(404)
-def not_found(error):
+@app.errorhandler(HTTPException)
+def http_error(error):
     if request.path.startswith("/api/"):
-        return jsonify({"error": "not found"}), 404
+        # Keeps the error's own headers, such as Allow on a 405.
+        response = error.get_response()
+        response.data = jsonify({"error": error.name.lower()}).data
+        response.content_type = "application/json"
+        return response
     return error
 
 
