@@ -3,6 +3,7 @@
 
 const MAX_CENTS = 9_999_999_999; // the column is numeric(10,2)
 const MONEY = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const byId = (items) => new Map(items.map((item) => [item.id, item]));
 const pad = (number) => String(number).padStart(2, "0");
@@ -50,11 +51,29 @@ export function buildRows(book) {
         type: types.get(subcategory.expense_type_id).type.toLowerCase(),
       };
     })
-    .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
+    .sort((a, b) => {
+      if (a.date === b.date) return b.id - a.id;
+      return a.date < b.date ? 1 : -1;
+    });
 }
 
 export function dataThrough(rows) {
   return rows[0]?.date ?? null;
+}
+
+export function dateRangeText({ start, end }) {
+  const [startYear, startMonth, startDay] = start.split("-").map(Number);
+  const [endYear, endMonth, endDay] = end.split("-").map(Number);
+  if (startYear === endYear && startMonth === endMonth && startDay === endDay) {
+    return `${MONTHS[startMonth - 1]} ${startDay}, ${startYear}`;
+  }
+  if (startYear === endYear && startMonth === endMonth) {
+    return `${MONTHS[startMonth - 1]} ${startDay}–${endDay}, ${startYear}`;
+  }
+  if (startYear === endYear) {
+    return `${MONTHS[startMonth - 1]} ${startDay} – ${MONTHS[endMonth - 1]} ${endDay}, ${startYear}`;
+  }
+  return `${MONTHS[startMonth - 1]} ${startDay}, ${startYear} – ${MONTHS[endMonth - 1]} ${endDay}, ${endYear}`;
 }
 
 export function periodOptions(rows) {
