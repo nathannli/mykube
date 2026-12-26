@@ -45,8 +45,6 @@ data:
             - href: http://10.20.0.18:8080
         - nathanbook:
             - href: http://10.20.0.75/UI/login
-        - metabase:
-            - href: https://mymetabase.internal/
         - beszel-hub:
             - href: http://10.20.0.167:8090/
         - xiaomi-router:
