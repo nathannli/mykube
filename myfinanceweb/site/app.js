@@ -106,7 +106,10 @@ function showEditStatus(text, action = "", onAction = null) {
   $("edit-status").textContent = text;
   $("edit-action").textContent = action;
   $("edit-action").hidden = !action;
-  $("edit-action").onclick = onAction;
+  // The button is back at once after a quick save, so the second half of a double click must not reverse the undo.
+  $("edit-action").onclick = (event) => {
+    if (event.detail < 2) onAction();
+  };
   $("edit-bar").classList.toggle("has-status", text !== "");
 }
 
@@ -142,7 +145,7 @@ async function save(changes, openerId) {
   } else if (status === 409) {
     showEditStatus("This transaction changed since the page loaded. Reload to continue.", "Reload", loadBook);
   } else {
-    showEditStatus("Not saved. Try again.", lastUndo ? "Undo" : "", undo);
+    showEditStatus("Not saved. Try again.", lastUndo ? "Undo last save" : "", undo);
   }
   // Disabling a control drops its focus. Focus that moved somewhere else during the save stays there.
   if (document.activeElement === document.body || $("editing").contains(document.activeElement)) {
@@ -210,6 +213,9 @@ $("filter-clear").addEventListener("click", () => {
   $("transactions-title").focus({ preventScroll: true }); // the button hides itself
 });
 
+$("edit-action").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.repeat) event.preventDefault(); // a held Enter clicks again and again
+});
 $("retry").addEventListener("click", loadBook);
 window.addEventListener("hashchange", (event) => {
   // The back button still works during a save, and the book must not change under it.

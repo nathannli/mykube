@@ -28,14 +28,16 @@ function openEditor(opener, editor) {
     closeEditor();
     opener.focus();
   };
-  editor.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") cancel();
-  });
   editor.querySelector(".cancel").addEventListener("click", cancel);
   editor.querySelector("input").select();
   editor.querySelector("input").focus({ preventScroll: true });
   editor.scrollIntoView({ block: "nearest" });
 }
+
+// On the document, because a click beside the fields moves the focus out of the editor.
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") document.querySelector(".editor .cancel")?.click();
+});
 
 function categoryEditor({ categories, subcategories }, onChoose) {
   const names = new Map(categories.map((category) => [category.id, category.name]));
@@ -150,8 +152,9 @@ export function drawTransactions(state, rows, save) {
     closeEditor();
     $(openerId).focus();
   };
+  const nameOf = (row) => `${row.date} ${row.merchant ?? ""}`;
   const tick = (row) => {
-    const input = el("input", { type: "checkbox", autocomplete: "off", "aria-label": `Select ${row.date} ${row.merchant ?? ""}` });
+    const input = el("input", { type: "checkbox", autocomplete: "off", "aria-label": `Select ${nameOf(row)}` });
     input.addEventListener("change", () => {
       if (input.checked) ticked.add(row.id);
       else ticked.delete(row.id);
@@ -163,12 +166,12 @@ export function drawTransactions(state, rows, save) {
     const id = `edit-amount-${row.id}`;
     const content = amount(row);
     const text = content.map((part) => part.textContent ?? part).join("");
-    return cellButton(id, `Edit amount ${text}`, content,
+    return cellButton(id, `Edit amount ${text}, ${nameOf(row)}`, content,
       () => amountEditor(row, (adjustedCents) => edit(id, [row], { adjustedCents })));
   };
   const categoryCell = (row) => {
     const id = `edit-category-${row.id}`;
-    return cellButton(id, `Edit category ${row.label}`, [row.label],
+    return cellButton(id, `Edit category ${row.label}, ${nameOf(row)}`, [row.label],
       () => categoryEditor(state.taxonomy, (choice) => edit(id, [row], { subcategoryId: choice.id })));
   };
 
