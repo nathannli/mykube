@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildRows, dataThrough, periodOptions, periodRange, comparisonRange, totals, change,
+  buildRows, dataThrough, dateRangeText, periodOptions, periodRange, comparisonRange, totals, change,
   rankCategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
   parseCents, formatCents, changeFor, undoOf, applyToBook,
 } from "../site/logic.js";
@@ -254,6 +254,13 @@ for (const [text, cents] of [
 test("formatCents", () => {
   assert.deepEqual([123450, -1230, 0, -5, 123456789, 9999999999].map(formatCents),
     ["1,234.50", "-12.30", "0.00", "-0.05", "1,234,567.89", "99,999,999.99"]);
+});
+
+test("dateRangeText: one day, one month, one year and two years", () => {
+  assert.equal(dateRangeText({ start: "2026-12-24", end: "2026-12-24" }), "Dec 24, 2026");
+  assert.equal(dateRangeText({ start: "2026-12-01", end: "2026-12-24" }), "Dec 1–24, 2026");
+  assert.equal(dateRangeText({ start: "2026-01-01", end: "2026-12-24" }), "Jan 1 – Dec 24, 2026");
+  assert.equal(dateRangeText({ start: "2025-12-01", end: "2026-12-24" }), "Dec 1, 2025 – Dec 24, 2026");
 });
 
 test("empty book", () => {

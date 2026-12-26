@@ -296,6 +296,10 @@ main {
   margin-top: 4px;
 }
 
+.tile-period, .tile-note {
+  margin-top: 2px;
+}
+
 .change {
   color: var(--muted);
   font-weight: 600;

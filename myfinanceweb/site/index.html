@@ -36,19 +36,22 @@
       <p class="muted">Data through <span id="through"></span></p>
     </section>
 
-    <section class="summary" aria-label="Summary">
+    <section class="summary" aria-label="Spending summary">
       <div class="card tile tile-total">
-        <h2>Total</h2>
+        <h2>Total spending</h2>
+        <p class="muted tile-period" id="total-period"></p>
         <p class="figure" id="total"></p>
-        <p class="tile-change"><span id="total-change"></span> <span class="muted" id="total-compared"></span></p>
+        <p class="tile-change"><span class="change" id="total-change"></span> <span class="muted" id="total-compared"></span></p>
       </div>
       <div class="card tile">
-        <h2>Fixed</h2>
+        <h2>Fixed spending</h2>
         <p class="figure" id="fixed"></p>
+        <p class="muted tile-note">Part of total spending</p>
       </div>
       <div class="card tile">
-        <h2>Variable</h2>
+        <h2>Variable spending</h2>
         <p class="figure" id="variable"></p>
+        <p class="muted tile-note">Part of total spending</p>
       </div>
     </section>
 

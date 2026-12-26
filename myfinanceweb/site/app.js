@@ -1,7 +1,7 @@
 import {
-  applyToBook, buildRows, change, comparisonRange, dataThrough, filterRows, formatCents, periodOptions, periodRange, totals, undoOf,
+  applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, periodOptions, periodRange, totals, undoOf,
 } from "./logic.js";
-import { changeText, drawCharts, el, periodLabel } from "./charts.js";
+import { drawCharts, el, periodLabel } from "./charts.js";
 import { drawTransactions } from "./transactions.js";
 
 const BOOKS = { "#finance": "finance", "#parents": "parents_finance" };
@@ -39,22 +39,44 @@ function categorySelectOptions({ categories, subcategories }) {
 
 function drawSummary() {
   const through = dataThrough(state.rows);
+  const currentRange = periodRange(state.period, through);
   const compareRange = comparisonRange(state.period, state.compare, through);
-  const current = totals(state.rows, periodRange(state.period, through));
+  const current = totals(state.rows, currentRange);
   const compared = totals(state.rows, compareRange);
   const compareCents = compared.count === 0 ? null : compared.total;
-  const dates = `${compareRange.start} to ${compareRange.end}`;
+  const compareLabel = state.compare === "last_year" ? "in the same period last year" : "in the previous period";
+  const compareDates = dateRangeText(compareRange);
 
   $("period").value = state.period;
   $("compare").value = state.compare;
   $("through").textContent = through;
+  $("total-period").textContent = dateRangeText(currentRange);
   $("total").textContent = formatCents(current.total);
   $("fixed").textContent = formatCents(current.fixed);
   $("variable").textContent = formatCents(current.variable);
-  $("total-change").replaceChildren(changeText(change(current.total, compareCents), compareCents, true));
-  $("total-compared").textContent = compareCents === null
-    ? `No transactions from ${dates}`
-    : `against ${formatCents(compareCents)} from ${dates}`;
+
+  const changeNode = $("total-change");
+  if (compareCents === null) {
+    changeNode.textContent = "";
+    changeNode.className = "change";
+    $("total-compared").textContent = `No transactions in the comparison period (${compareDates})`;
+    return;
+  }
+
+  const difference = change(current.total, compareCents);
+  if (difference.cents === 0) {
+    changeNode.textContent = "No change";
+    changeNode.className = "change";
+  } else {
+    const direction = difference.cents > 0 ? "Up" : "Down";
+    const percent = difference.percent === null ? null : Math.round(Math.abs(difference.percent));
+    const detail = percent === null
+      ? (compareCents === 0 ? "new spending" : null)
+      : `${percent < 1 ? "<1" : percent}% ${difference.cents > 0 ? "more" : "less"}`;
+    changeNode.textContent = `${direction} ${formatCents(Math.abs(difference.cents))}${detail ? ` (${detail})` : ""}`;
+    changeNode.className = `change ${difference.cents > 0 ? "up" : "down"}`;
+  }
+  $("total-compared").textContent = `vs ${formatCents(compareCents)} total spent ${compareLabel} (${compareDates})`;
 }
 
 function drawDashboard() {
@@ -87,7 +109,7 @@ function showTransactions(filters) {
 export function applyBook(book, payload) {
   if (book !== state.book) return;
   loaded = payload;
-  const { transactions, ...taxonomy } = payload;
+  const { transactions: _transactions, ...taxonomy } = payload;
   state.rows = buildRows(payload);
   state.taxonomy = taxonomy;
   if (state.rows.length === 0) return showState("No transactions");
