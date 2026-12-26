@@ -548,6 +548,153 @@ table {
   display: block;
 }
 
+/* Editing */
+
+.editing {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.editing:disabled {
+  opacity: 0.6;
+}
+
+.editing:disabled button {
+  cursor: default;
+}
+
+.transactions .tick {
+  width: 34px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.tick .check span {
+  display: none;
+}
+
+.transactions td {
+  position: relative;
+}
+
+.cell {
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: inherit;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 4px;
+}
+
+.cell:hover {
+  text-decoration-style: solid;
+}
+
+/* The bar below must not cover a control that gets the focus. */
+.transactions button, .transactions input {
+  scroll-margin-bottom: 80px;
+}
+
+.editor {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 300px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  white-space: normal;
+}
+
+.editor input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.editor input[aria-invalid="true"] {
+  border-color: var(--up);
+}
+
+.editor p:empty {
+  display: none;
+}
+
+.editor .error {
+  width: 100%;
+  color: var(--up);
+}
+
+.choices {
+  width: 100%;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.choices button {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 10px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.choices button:hover, .choices [aria-selected="true"] {
+  background: var(--surface-2);
+}
+
+.choices [aria-selected="true"] {
+  box-shadow: inset 3px 0 var(--focus);
+}
+
+.edit-bar {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.edit-bar.has-status, .edit-bar:has(#selection:not([hidden])) {
+  padding: 10px 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.edit-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.edit-bar .editor {
+  top: auto;
+  right: auto;
+  bottom: 100%;
+  left: 0;
+}
+
 .pager {
   display: flex;
   align-items: center;
@@ -568,7 +715,7 @@ table {
 
 @media (max-width: 600px) {
   /* Below 16px, iOS zooms the page when a field gets the focus. */
-  .field select, .field input {
+  .field select, .field input, .editor input {
     font-size: 16px;
   }
 
@@ -633,41 +780,71 @@ table {
     display: block;
   }
 
-  .transactions thead {
+  .transactions thead, .transactions thead tr {
+    display: block;
+  }
+
+  .transactions th {
     display: none;
   }
 
-  .transactions tr {
+  .transactions th.tick {
+    display: block;
+    width: auto;
+    border: 0;
+  }
+
+  .tick .check span {
+    display: inline;
+  }
+
+  .transactions tbody tr {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
     gap: 2px 12px;
     padding: 10px 0;
     border-bottom: 1px solid var(--border);
   }
 
   .transactions td {
+    position: static; /* an editor is as wide as the row */
     padding: 0;
     border: 0;
   }
 
+  .editor {
+    left: 0;
+    width: auto;
+  }
+
+  .edit-bar .editor {
+    width: min(300px, calc(100vw - 62px));
+  }
+
+  .transactions td.tick {
+    grid-area: 1 / 1 / 3 / 2;
+    width: auto;
+  }
+
   .transactions .merchant {
-    grid-area: 1 / 1;
+    grid-area: 1 / 2;
   }
 
   .transactions .amount {
-    grid-area: 1 / 2;
+    grid-area: 1 / 3;
     padding: 0;
   }
 
   .transactions .category {
-    grid-area: 2 / 1;
+    grid-area: 2 / 2;
     width: auto;
     color: var(--muted);
     font-size: 13px;
   }
 
   .transactions .date {
-    grid-area: 2 / 2;
+    grid-area: 2 / 3;
     color: var(--muted);
     font-size: 13px;
     text-align: right;

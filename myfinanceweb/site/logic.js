@@ -203,3 +203,21 @@ export function parseCents(text) {
 export function formatCents(cents) {
   return MONEY.format(cents / 100);
 }
+
+// One change for the edit API. A missing key keeps the row's value. The server stores the original amount as null.
+export function changeFor(row, { subcategoryId = row.subcategoryId, adjustedCents = row.adjustedCents }) {
+  return {
+    id: row.id,
+    from: { subcategory_id: row.subcategoryId, adjusted_cents: row.adjustedCents },
+    to: { subcategory_id: subcategoryId, adjusted_cents: adjustedCents === row.costCents ? null : adjustedCents },
+  };
+}
+
+export function undoOf(changes) {
+  return changes.map(({ id, from, to }) => ({ id, from: to, to: from }));
+}
+
+export function applyToBook(book, changes) {
+  const edits = new Map(changes.map(({ id, to }) => [id, to]));
+  return { ...book, transactions: book.transactions.map((tx) => ({ ...tx, ...edits.get(tx.id) })) };
+}
