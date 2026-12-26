@@ -29,14 +29,17 @@ FIXTURES = {
         INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments)
         VALUES (1, '2026-12-01', 'Synthetic Bakery', 1, 1, 12.34, NULL, NULL),
                (2, '2026-12-02', 'Synthetic Refund', 1, 1, -5.10, 0.00, 'paid back'),
-               (3, '2026-12-03', 'Synthetic Castle', 2, 2, 99999999.99, 0.29, NULL);
+               (3, '2026-12-03', 'Synthetic Castle', 2, 2, 99999999.99, 0.29, NULL),
+               (4, '2023-12-31', 'Synthetic Old Bakery', 1, 1, 5.00, NULL, NULL),
+               (5, '2024-01-01', 'Synthetic New Year Bakery', 1, 1, 4.00, NULL, NULL);
     """,
     "parents_finance": """
         INSERT INTO expense_type (id, type) VALUES (1, 'variable');
         INSERT INTO categories (id, name) VALUES (1, 'Garden');
         INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (1, 'Seeds', 1, 1);
         INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost)
-        VALUES (1, '2026-11-30', 'Synthetic Nursery', 1, 1, 7.00);
+        VALUES (1, '2026-11-30', 'Synthetic Nursery', 1, 1, 7.00),
+               (2, '2023-06-15', 'Synthetic Old Nursery', 1, 1, 3.00);
     """,
 }
 
@@ -54,6 +57,8 @@ FINANCE = {
          "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back"},
         {"id": 3, "date": "2026-12-03", "merchant": "Synthetic Castle", "cost_cents": 9999999999,
          "adjusted_cents": 29, "subcategory_id": 2, "comments": None},
+        {"id": 5, "date": "2024-01-01", "merchant": "Synthetic New Year Bakery", "cost_cents": 400,
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None},
     ],
 }
 
@@ -102,7 +107,14 @@ class ServerTest(unittest.TestCase):
         response = self.client.get("/api/books/parents_finance")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["categories"], [{"id": 1, "name": "Garden"}])
-        self.assertEqual([row["merchant"] for row in response.json["transactions"]], ["Synthetic Nursery"])
+        self.assertEqual([row["merchant"] for row in response.json["transactions"]],
+                         ["Synthetic Nursery", "Synthetic Old Nursery"])
+
+    def test_finance_returns_only_2024_onwards(self):
+        response = self.client.get("/api/books/finance")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["date"] for row in response.json["transactions"]],
+                         ["2026-12-01", "2026-12-02", "2026-12-03", "2024-01-01"])
 
     def test_unknown_api_paths_are_json_404(self):
         for path in ("/api/books/nope", "/api/anything"):

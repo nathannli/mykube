@@ -15,7 +15,7 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ## data
 
-- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}` with every row of that database. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null.
+- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null.
 - `GET /healthz`: checks both databases.
 
 The Kubernetes probes use `/`, never `/healthz`. `/healthz` can take 10 seconds when the databases do not answer, and a database outage must not restart the app.

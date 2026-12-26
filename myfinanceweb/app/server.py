@@ -12,6 +12,9 @@ from psycopg.rows import dict_row
 
 BOOKS = {"finance": "FINANCE_DATABASE_URL", "parents_finance": "PARENTS_FINANCE_DATABASE_URL"}
 
+# Finance data before 2024 is incomplete and cannot be recovered.
+SINCE = {"finance": "2024-01-01"}
+
 SITE_DIR = Path(os.environ.get("SITE_DIR", "/srv/site"))
 
 QUERIES = {
@@ -24,6 +27,7 @@ QUERIES = {
                (adjusted_cost * 100)::bigint AS adjusted_cents,
                subcategory_id, comments
         FROM expenses
+        WHERE %(since)s::date IS NULL OR date >= %(since)s::date
         ORDER BY id
     """,
 }
@@ -42,7 +46,10 @@ def load_book(book: str) -> dict[str, list[dict[str, Any]]]:
     with psycopg.connect(_database_url(book), connect_timeout=5, row_factory=dict_row) as conn:
         # One snapshot, so no transaction can name a subcategory that an earlier query did not see.
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-        return {key: conn.execute(query).fetchall() for key, query in QUERIES.items()}
+        return {
+            key: conn.execute(query, {"since": SINCE.get(book)} if key == "transactions" else None).fetchall()
+            for key, query in QUERIES.items()
+        }
 
 
 def _database_unavailable(action: str, error: Exception):
