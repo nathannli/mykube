@@ -107,7 +107,8 @@ def parse_changes(body: object) -> list[dict[str, Any]]:
 
 def apply_changes(book: str, changes: list[dict[str, Any]]) -> int:
     """Apply all changes, or none when one of them raises."""
-    with psycopg.connect(_database_url(book), connect_timeout=5) as conn:
+    # Without a lock timeout, a row locked by another session would block the edit forever.
+    with psycopg.connect(_database_url(book), connect_timeout=5, options="-c lock_timeout=5s") as conn:
         known = {row[0] for row in conn.execute("SELECT id FROM subcategories")}
         if any(change["to_subcategory"] not in known for change in changes):
             raise BadChange("unknown subcategory")

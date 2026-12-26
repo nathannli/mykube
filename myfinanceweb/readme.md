@@ -134,7 +134,7 @@ A running pod keeps the old values until `deploy.sh` restarts it.
 
 Build and push the Flask image when `app/server.py` or `app/requirements.txt` changes:
 
-    cd app
+    cd myfinanceweb/app
     ./dockerbuild.sh v3
 
 The tag must match `image` in `deployment.yaml`. The image must be pushed, and `rpi5` must have the updated files (commit and pull, or copy them), before you run on `rpi5` from the repo checkout:

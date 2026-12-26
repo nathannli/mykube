@@ -383,6 +383,17 @@ class EditTest(ServerCase):
         self.assertNotIn("Synthetic", "\n".join(logs.output))
         self.assert_refused(response, 503)
 
+    def test_locked_row_is_503_and_changes_nothing(self):
+        # Takes 5 seconds. Without a lock timeout, Postgres ends the holder after 15, so the edit fails this test
+        # by succeeding instead of waiting forever.
+        with psycopg.connect(ADMIN_URL.format("finance"),
+                             options="-c idle_in_transaction_session_timeout=15s") as holder:
+            holder.execute("SELECT 1 FROM expenses WHERE id = 12 FOR UPDATE")
+            with self.assertLogs() as logs:
+                response = self.post({"changes": [change(11, values(1), values(2)), change(12, values(1), values(2))]})
+            self.assertIn("LockNotAvailable", "\n".join(logs.output))
+            self.assert_refused(response, 503)
+
     def test_wrong_method_is_json_405(self):
         response = self.client.post("/api/books/finance")
         self.assert_refused(response, 405)
