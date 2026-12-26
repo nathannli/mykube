@@ -5,9 +5,14 @@ import { drawCharts, el, periodLabel } from "./charts.js";
 import { drawTransactions } from "./transactions.js";
 
 const BOOKS = { "#finance": "finance", "#parents": "parents_finance" };
+const PIVOT_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
 export const state = {
   book: null, rows: [], taxonomy: null, period: null, compare: "last_year", type: "all", filters: {},
+  pivotMonth: null, pivotYear: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -37,6 +42,17 @@ function categorySelectOptions({ categories, subcategories }) {
       el("option", { value: `category-${category.id}` }, `${category.name} (all)`),
       ...subcategories.filter((item) => item.category_id === category.id).toSorted(byName)
         .map((item) => el("option", { value: `subcategory-${item.id}` }, `${category.name} / ${item.name}`))));
+}
+
+function fillPivotFilters(years) {
+  $("pivot-month").replaceChildren(
+    el("option", { value: "" }, "All months"),
+    ...PIVOT_MONTHS.map((name, index) => el("option", { value: String(index + 1).padStart(2, "0") }, name)));
+  $("pivot-year").replaceChildren(
+    el("option", { value: "" }, "All years"),
+    ...years.map((year) => el("option", { value: year }, year)));
+  $("pivot-month").value = state.pivotMonth;
+  $("pivot-year").value = state.pivotYear;
 }
 
 function drawSummary() {
@@ -162,9 +178,12 @@ export function applyBook(book, payload) {
 
   const options = periodOptions(state.rows);
   state.period ??= options.months[0];
+  if (state.pivotMonth === null) state.pivotMonth = "";
+  if (state.pivotYear === null) state.pivotYear = options.years[0] ?? "";
   $("period").replaceChildren(...periodSelectOptions(options));
   $("filter-period").replaceChildren(el("option", { value: "" }, "All time"), ...periodSelectOptions(options));
   $("filter-category").replaceChildren(el("option", { value: "" }, "All categories"), ...categorySelectOptions(taxonomy));
+  fillPivotFilters(options.years);
   showState(null); // before drawing, because a hidden chart has no size
   drawDashboard();
   drawFiltered();
@@ -229,7 +248,7 @@ async function loadBook() {
   const { signal } = request;
   const book = BOOKS[location.hash] ?? "finance";
   // Ids mean something else in the other book, so no period or filter is carried over.
-  Object.assign(state, { book, rows: [], taxonomy: null, period: null, filters: {} });
+  Object.assign(state, { book, rows: [], taxonomy: null, period: null, filters: {}, pivotMonth: null, pivotYear: null });
   for (const link of $("books").children) {
     if (BOOKS[link.hash] === book) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -259,6 +278,14 @@ $("compare").addEventListener("change", (event) => {
 $("types").addEventListener("click", (event) => {
   if (!event.target.value) return;
   state.type = event.target.value;
+  drawDashboard();
+});
+$("pivot-month").addEventListener("change", (event) => {
+  state.pivotMonth = event.target.value;
+  drawDashboard();
+});
+$("pivot-year").addEventListener("change", (event) => {
+  state.pivotYear = event.target.value;
   drawDashboard();
 });
 

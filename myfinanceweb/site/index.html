@@ -117,7 +117,18 @@
           <p class="muted">Stronger colour means higher cost. Open a category to see its subcategories.</p>
         </div>
         <div class="card-tools">
-          <label class="check"><input type="checkbox" id="all-months" autocomplete="off"> All months</label>
+          <label class="pivot-filter">
+            <span>Month</span>
+            <select id="pivot-month" autocomplete="off">
+              <option value="">All months</option>
+            </select>
+          </label>
+          <label class="pivot-filter">
+            <span>Year</span>
+            <select id="pivot-year" autocomplete="off">
+              <option value="">All years</option>
+            </select>
+          </label>
           <button type="button" class="button card-expand" aria-expanded="false">Expand</button>
         </div>
       </div>
