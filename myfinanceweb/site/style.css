@@ -261,6 +261,65 @@ main {
   gap: 8px 16px;
 }
 
+.card-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.card-expand {
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.card.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0 20px 20px;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+}
+
+.card.is-expanded .card-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 14px 0 8px;
+  background: var(--surface);
+}
+
+.card.is-expanded .chart {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 240px;
+}
+
+.card.is-expanded #yearly-chart {
+  height: auto;
+  min-height: 240px;
+}
+
+.card.is-expanded .scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+body.has-expanded-card {
+  overflow: hidden;
+}
+
 .pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -744,6 +803,10 @@ table {
 
   .card {
     padding: 14px;
+  }
+
+  .card.is-expanded {
+    padding: 0 14px 14px;
   }
 
   .summary {
