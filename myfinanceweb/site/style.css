@@ -470,6 +470,33 @@ body.has-expanded-card {
   line-height: 1.25;
 }
 
+.ranking button[aria-expanded] .name::after {
+  content: "›";
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--muted);
+}
+
+.ranking button[aria-expanded="true"] .name::after {
+  transform: rotate(90deg);
+}
+
+.ranking ol {
+  margin-bottom: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.ranking ol .name {
+  padding-left: 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ranking ol .bar {
+  opacity: 0.6;
+}
+
 .ranking .change {
   font-size: 13px;
   text-align: right;

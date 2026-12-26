@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildRows, dataThrough, dateRangeText, periodOptions, periodRange, comparisonRange, totals, change,
-  rankCategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
+  rankCategories, rankSubcategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
   parseCents, formatCents, changeFor, undoOf, applyToBook,
 } from "../site/logic.js";
 
@@ -139,6 +139,24 @@ test("rankCategories: the type filter applies to both ranges", () => {
   // November has rows, only no fixed ones, so fixed spending there was 0 and not unknown.
   assert.deepEqual(pick("fixed"), [[HOME, 900, 0]]);
   assert.deepEqual(pick("variable"), [[FOOD, 100, 0], [HOME, 30, 20]]);
+});
+
+test("rankSubcategories: one category's parts add up to its rankCategories row", () => {
+  const rows = rowsOf(
+    tx(1, "2026-12-01", 100, GROCERY), tx(2, "2026-12-02", 300, FOOD_OTHER), tx(3, "2026-12-01", 900, RENT),
+    tx(4, "2026-11-01", 50, GROCERY),
+  );
+  assert.deepEqual(rankSubcategories(rows, DEC, NOV, "all", FOOD), [
+    { subcategoryId: FOOD_OTHER, subcategory: "Other", cents: 300, compareCents: 0, change: { cents: 300, percent: null } },
+    { subcategoryId: GROCERY, subcategory: "Grocery", cents: 100, compareCents: 50, change: { cents: 50, percent: 100 } },
+  ]);
+  assert.equal(rankCategories(rows, DEC, NOV, "all").find((c) => c.categoryId === FOOD).cents, 400);
+  assert.deepEqual(rankSubcategories(rows, DEC, NOV, "fixed", HOME).map((c) => [c.subcategoryId, c.cents]), [[RENT, 900]]);
+});
+
+test("rankSubcategories: rows of another category in the comparison period make a missing one 0, not unknown", () => {
+  const rows = rowsOf(tx(1, "2026-12-01", 100, GROCERY), tx(2, "2026-11-01", 900, RENT));
+  assert.deepEqual(rankSubcategories(rows, DEC, NOV, "all", FOOD).map((c) => c.compareCents), [0]);
 });
 
 test("monthlyByYear: an empty month is null and later months keep their index", () => {

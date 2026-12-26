@@ -1,5 +1,5 @@
 import {
-  categoryTrend, comparisonRange, dataThrough, formatCents, monthlyByYear, periodRange, pivot, rankCategories, yearlyTotals,
+  categoryTrend, comparisonRange, dataThrough, formatCents, monthlyByYear, periodRange, pivot, rankCategories, rankSubcategories, yearlyTotals,
 } from "./logic.js";
 
 const echarts = globalThis.echarts;
@@ -16,6 +16,7 @@ const money = (cents) => (typeof cents === "number" ? formatCents(cents) : "–"
 const monthOf = (year, index) => `${year}-${String(index + 1).padStart(2, "0")}`;
 
 const openCategories = new Set();
+const openRanked = new Set();
 let drawnBook = null;
 
 export function el(tag, attributes, ...children) {
@@ -192,28 +193,54 @@ function drawTrend(state, colors, onFilter) {
 
 // HTML
 
-function drawRanking(state, onFilter) {
+export function drawRanking(state, onFilter) {
   const through = dataThrough(state.rows);
   const range = periodRange(state.period, through);
   const compareRange = comparisonRange(state.period, state.compare, through);
-  const ranked = rankCategories(state.rows, range, compareRange, state.type);
-  const low = Math.min(0, ...ranked.map(({ cents }) => cents));
-  const high = Math.max(0, ...ranked.map(({ cents }) => cents));
+  // Only the full-screen card opens a category in place. In the small card a category lists its transactions.
+  const expanded = $("ranking").closest(".is-expanded") !== null;
+  const ranked = rankCategories(state.rows, range, compareRange, state.type).map((item) => ({
+    ...item,
+    subcategories: expanded && openRanked.has(item.categoryId)
+      ? rankSubcategories(state.rows, range, compareRange, state.type, item.categoryId) : [],
+  }));
+  const shown = ranked.flatMap((item) => [item, ...item.subcategories]).map(({ cents }) => cents);
+  const low = Math.min(0, ...shown);
+  const high = Math.max(0, ...shown);
   const percent = (cents) => `${(cents * 100) / (high - low || 1)}%`;
 
-  $("categories-sub").textContent = `${periodLabel(state.period)}, change against ${compareRange.start} to ${compareRange.end}`;
-  for (const button of $("types").children) button.setAttribute("aria-pressed", button.value === state.type);
-  $("ranking").replaceChildren(...ranked.map(({ categoryId, category, cents, compareCents, change }) => {
+  function rankButton(name, { cents, compareCents, change }, attributes, onClick) {
     const bar = el("span", { class: `bar ${cents < 0 ? "negative" : ""}` });
     bar.style.left = percent(Math.min(cents, 0) - low);
     bar.style.width = percent(Math.abs(cents));
-    const button = el("button", { type: "button" },
-      el("span", { class: "name" }, category),
+    const button = el("button", { type: "button", ...attributes },
+      el("span", { class: "name" }, name),
       el("span", { class: "track", "aria-hidden": "true" }, bar),
       el("span", { class: "number" }, formatCents(cents)),
       changeText(change, compareCents));
-    button.addEventListener("click", () => onFilter({ categoryId, type: state.type, ...periodRange(state.period, null) }));
-    return el("li", {}, button);
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  const listTransactions = (filters) => onFilter({ ...filters, type: state.type, ...periodRange(state.period, null) });
+
+  $("categories-sub").textContent = `${periodLabel(state.period)}, change against ${compareRange.start} to ${compareRange.end}${
+    expanded ? ". Select a category to see its subcategories, or a subcategory to list its transactions." : ""}`;
+  for (const button of $("types").children) button.setAttribute("aria-pressed", button.value === state.type);
+  $("ranking").replaceChildren(...ranked.map((item) => {
+    const { categoryId, category, subcategories } = item;
+    if (!expanded) return el("li", {}, rankButton(category, item, {}, () => listTransactions({ categoryId })));
+    const id = `ranking-category-${categoryId}`;
+    const toggle = () => {
+      if (!openRanked.delete(categoryId)) openRanked.add(categoryId);
+      drawRanking(state, onFilter);
+      $(id).focus({ preventScroll: true });
+    };
+    return el("li", {},
+      rankButton(category, item, { id, "aria-expanded": openRanked.has(categoryId) }, toggle),
+      subcategories.length === 0 ? null : el("ol", { "aria-label": `${category} subcategories` },
+        ...subcategories.map((sub) =>
+          el("li", {}, rankButton(sub.subcategory, sub, {}, () => listTransactions({ subcategoryId: sub.subcategoryId }))))));
   }));
   if (ranked.length === 0) $("ranking").append(el("li", { class: "muted" }, `No ${state.type} expenses in this period.`));
 }
@@ -271,6 +298,7 @@ export function drawCharts(state, onFilter) {
   if (state.book !== drawnBook) {
     // Nothing of the other book may stay: ids, names switched off, an open tooltip.
     openCategories.clear();
+    openRanked.clear();
     for (const node of document.querySelectorAll(".chart")) echarts.getInstanceByDom(node)?.dispose();
     drawnBook = state.book;
   }

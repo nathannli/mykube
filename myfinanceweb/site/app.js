@@ -1,7 +1,7 @@
 import {
   applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, periodOptions, periodRange, totals, undoOf,
 } from "./logic.js";
-import { drawCharts, el, periodLabel } from "./charts.js";
+import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
 import { drawTransactions } from "./transactions.js";
 
 const BOOKS = { "#finance": "finance", "#parents": "parents_finance" };
@@ -153,6 +153,7 @@ function setExpanded(card, expanded) {
     button.setAttribute("aria-expanded", "true");
     button.setAttribute("aria-label", `Close ${cardTitle(card)}`);
     button.focus({ preventScroll: true });
+    if (state.rows.length > 0) drawRanking(state, showTransactions);
     return;
   }
   if (expandedCard === card) expandedCard = null;
@@ -166,6 +167,7 @@ function setExpanded(card, expanded) {
   button.textContent = "Expand";
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
+  if (state.rows.length > 0) drawRanking(state, showTransactions);
 }
 
 export function applyBook(book, payload) {

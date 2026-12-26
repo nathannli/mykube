@@ -117,21 +117,30 @@ export function change(cents, compareCents) {
   return { cents: difference, percent: compareCents > 0 ? (difference * 100) / compareCents : null };
 }
 
-export function rankCategories(rows, range, compareRange, type) {
-  const current = filterRows(rows, { ...range, type });
-  const compared = filterRows(rows, { ...compareRange, type });
+// `id` and `name` are the row fields to group by.
+function rank(rows, range, compareRange, filters, id, name) {
+  const current = filterRows(rows, { ...range, ...filters });
+  const compared = filterRows(rows, { ...compareRange, ...filters });
   // Looks at every type: a period with only variable rows had 0 fixed spending, not unknown.
   const hasComparison = filterRows(rows, compareRange).length > 0;
-  const currentSums = sumBy(current, (row) => row.categoryId);
-  const comparedSums = sumBy(compared, (row) => row.categoryId);
-  const names = new Map([...current, ...compared].map((row) => [row.categoryId, row.category]));
+  const currentSums = sumBy(current, (row) => row[id]);
+  const comparedSums = sumBy(compared, (row) => row[id]);
+  const names = new Map([...current, ...compared].map((row) => [row[id], row[name]]));
   return [...names]
-    .map(([categoryId, category]) => {
-      const cents = currentSums.get(categoryId) ?? 0;
-      const compareCents = hasComparison ? comparedSums.get(categoryId) ?? 0 : null;
-      return { categoryId, category, cents, compareCents, change: change(cents, compareCents) };
+    .map(([key, label]) => {
+      const cents = currentSums.get(key) ?? 0;
+      const compareCents = hasComparison ? comparedSums.get(key) ?? 0 : null;
+      return { [id]: key, [name]: label, cents, compareCents, change: change(cents, compareCents) };
     })
-    .sort((a, b) => b.cents - a.cents || a.category.localeCompare(b.category));
+    .sort((a, b) => b.cents - a.cents || a[name].localeCompare(b[name]));
+}
+
+export function rankCategories(rows, range, compareRange, type) {
+  return rank(rows, range, compareRange, { type }, "categoryId", "category");
+}
+
+export function rankSubcategories(rows, range, compareRange, type, categoryId) {
+  return rank(rows, range, compareRange, { type, categoryId }, "subcategoryId", "subcategory");
 }
 
 export function monthlyByYear(rows) {
