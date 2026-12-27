@@ -19,9 +19,10 @@ FLOW=$(echo $DATA | jq '."Flow [dL/h]".fan1_input / 10')
 WATER_QUALITY=$(echo $DATA | jq '."Water quality [%]".fan2_input / 100')
 CONDUCTIVITY=$(echo $DATA | jq '."Conductivity [nS/cm]".fan3_input')
 COOLANT_TEMP=$(echo $DATA | jq '."Coolant temp".temp1_input')
-DISSIPATED_POWER=$(echo $DATA | jq '."Dissipated power".power1_input / 1000')
+DISSIPATED_POWER=$(echo "$DATA" | jq '."Dissipated power".power1_input | numbers | . / 1000')
 
-cat <<EOF >$OUT
+{
+  cat <<EOF &&
 # HELP highflow_up Whether the Highflow Next sensor was read successfully
 # TYPE highflow_up gauge
 highflow_up 1
@@ -37,10 +38,15 @@ highflow_conductivity_nscm $CONDUCTIVITY
 # HELP highflow_coolant_temp_celsius Coolant temperature in Celsius
 # TYPE highflow_coolant_temp_celsius gauge
 highflow_coolant_temp_celsius $COOLANT_TEMP
+EOF
+  if [ -n "$DISSIPATED_POWER" ]; then
+    cat <<EOF
 # HELP highflow_dissipated_power_watts Dissipated power in Watts
 # TYPE highflow_dissipated_power_watts gauge
 highflow_dissipated_power_watts $DISSIPATED_POWER
 EOF
+  fi
+} >$OUT
 
 if [ $? -eq 0 ]; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] OK: Metrics written to $OUT"
