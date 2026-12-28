@@ -140,7 +140,19 @@
     <section class="card" id="transactions" aria-labelledby="transactions-title">
       <div class="card-head">
         <h2 id="transactions-title" tabindex="-1">Transactions</h2>
-        <button type="button" class="button card-expand" aria-expanded="false">Expand</button>
+        <div class="card-tools">
+          <label class="pivot-filter">
+            <span>Rows</span>
+            <!-- One edit takes at most 500 changes, and "Select all shown" can tick every row. -->
+            <select id="page-size" autocomplete="off">
+              <option value="20">20</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+            </select>
+          </label>
+          <button type="button" class="button card-expand" aria-expanded="false">Expand</button>
+        </div>
       </div>
       <div class="filters">
         <label class="field field-search">

@@ -1,13 +1,21 @@
 import { el } from "./charts.js";
 import { changeFor, formatCents, parseCents, totals } from "./logic.js";
 
-const PAGE_SIZE = 100;
+const ROWS_KEY = "myfinanceweb.rows";
 
 const $ = (id) => document.getElementById(id);
 let page = 0;
 let pagedFilters = null;
 let closeEditor = null;
 const ticked = new Set();
+
+// Storage throws when the browser blocks site data. The choice then lasts until a reload.
+try {
+  const saved = localStorage.getItem(ROWS_KEY);
+  if ([...$("page-size").options].some(({ value }) => value === saved)) $("page-size").value = saved;
+} catch (error) {
+  console.warn(error);
+}
 
 function amount(row) {
   return row.adjustedCents === null
@@ -135,10 +143,11 @@ export function drawTransactions(state, rows, save) {
   // setFilters always replaces the object, so a redraw with the same filters stays on its page.
   if (state.filters !== pagedFilters) page = 0;
   pagedFilters = state.filters;
-  const lastPage = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
+  const pageSize = Number($("page-size").value);
+  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
   page = Math.min(page, lastPage);
-  const first = page * PAGE_SIZE;
-  const shown = rows.slice(first, first + PAGE_SIZE);
+  const first = page * pageSize;
+  const shown = rows.slice(first, first + pageSize);
 
   $("transactions-count").textContent = rows.length === 0
     ? "No transactions match these filters."
@@ -208,4 +217,13 @@ export function drawTransactions(state, rows, save) {
   };
   $("page-newer").onclick = turn(-1);
   $("page-older").onclick = turn(1);
+  $("page-size").onchange = ({ target }) => {
+    page = Math.floor(first / Number(target.value)); // the page that has the row now at the top
+    drawTransactions(state, rows, save);
+    try {
+      localStorage.setItem(ROWS_KEY, target.value);
+    } catch (error) {
+      console.warn(error);
+    }
+  };
 }
