@@ -86,7 +86,7 @@ function categoryEditor({ categories, subcategories }, onChoose) {
   list.addEventListener("mousedown", (event) => event.preventDefault()); // keeps the focus in the input
   draw();
   return el("div", { class: "editor" },
-    input, list, none, el("button", { type: "button", class: "button cancel" }, "Cancel"));
+    input, list, none, el("button", { type: "button", class: "button cancel" }, "Close"));
 }
 
 function amountEditor(row, onAmount) {
