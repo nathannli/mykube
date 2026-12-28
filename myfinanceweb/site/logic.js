@@ -243,11 +243,11 @@ export function formatCents(cents) {
 }
 
 // One change for the edit API. A missing key keeps the row's value. The server stores the original amount as null.
-export function changeFor(row, { subcategoryId = row.subcategoryId, adjustedCents = row.adjustedCents }) {
+export function changeFor(row, { subcategoryId = row.subcategoryId, adjustedCents = row.adjustedCents, comments = row.comments }) {
   return {
     id: row.id,
-    from: { subcategory_id: row.subcategoryId, adjusted_cents: row.adjustedCents },
-    to: { subcategory_id: subcategoryId, adjusted_cents: adjustedCents === row.costCents ? null : adjustedCents },
+    from: { subcategory_id: row.subcategoryId, adjusted_cents: row.adjustedCents, comments: row.comments },
+    to: { subcategory_id: subcategoryId, adjusted_cents: adjustedCents === row.costCents ? null : adjustedCents, comments },
   };
 }
 
