@@ -7,6 +7,8 @@ const echarts = globalThis.echarts;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HUES = 8;
 const CLICK_RADIUS = 20;
+// For the monthly and yearly totals. The API already drops older finance rows; the parents book keeps them for the other cards.
+const FIRST_YEAR = "2024";
 const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const PERCENT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
 
@@ -141,7 +143,7 @@ function drawLines(id, option, shown, onPoint) {
 
 function drawMonthly(state, colors, onFilter) {
   const byYear = monthlyByYear(state.rows);
-  const years = Object.keys(byYear).sort().reverse();
+  const years = Object.keys(byYear).filter((year) => year >= FIRST_YEAR).sort().reverse();
   const description = "Monthly total, one line per year. The Total column of the month by category table has these numbers.";
   drawLines("monthly", {
     ...baseOption(colors, description, MONTHS),
@@ -151,7 +153,7 @@ function drawMonthly(state, colors, onFilter) {
 }
 
 function drawYearly(state, colors) {
-  const years = yearlyTotals(state.rows);
+  const years = yearlyTotals(state.rows).filter(({ year }) => year >= FIRST_YEAR);
   const description = `Yearly totals. ${years.map(({ year, total, fixed, variable }) =>
     `${year}: ${formatCents(total)}, fixed ${formatCents(fixed)}, variable ${formatCents(variable)}`).join(". ")}.`;
   const base = baseOption(colors, description, years.map(({ year }) => year));
