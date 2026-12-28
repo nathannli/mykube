@@ -151,7 +151,8 @@ function drawMonthly(state, colors, onFilter) {
 }
 
 function drawYearly(state, colors) {
-  const years = yearlyTotals(state.rows);
+  // The API already drops finance rows before 2024; the parents book still has them, for the other cards.
+  const years = yearlyTotals(state.rows).filter(({ year }) => year >= "2024");
   const description = `Yearly totals. ${years.map(({ year, total, fixed, variable }) =>
     `${year}: ${formatCents(total)}, fixed ${formatCents(fixed)}, variable ${formatCents(variable)}`).join(". ")}.`;
   const base = baseOption(colors, description, years.map(({ year }) => year));
