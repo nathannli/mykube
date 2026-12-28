@@ -318,11 +318,22 @@ test("empty book", () => {
 test("changeFor: a missing key keeps the row's value, 0 is a value", () => {
   const [row] = rowsOf(tx(9, "2026-12-01", 4500, GROCERY, { adjusted_cents: 4000 }));
   assert.deepEqual(changeFor(row, { subcategoryId: RAIL }), {
-    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000 }, to: { subcategory_id: RAIL, adjusted_cents: 4000 },
+    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000, comments: null }, to: { subcategory_id: RAIL, adjusted_cents: 4000, comments: null },
   });
   assert.deepEqual(changeFor(row, { adjustedCents: 0 }), {
-    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000 }, to: { subcategory_id: GROCERY, adjusted_cents: 0 },
+    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000, comments: null }, to: { subcategory_id: GROCERY, adjusted_cents: 0, comments: null },
   });
+});
+
+test("changeFor: a comment edit changes only the comment, and undo brings it back", () => {
+  const before = book(tx(9, "2026-12-01", 4500, GROCERY, { adjusted_cents: 4000, comments: "old" }));
+  for (const comments of ["new", null]) {
+    const edit = [changeFor(buildRows(before)[0], { comments })];
+    assert.deepEqual(edit[0].to, { ...edit[0].from, comments });
+    const after = applyToBook(before, edit);
+    assert.equal(buildRows(after)[0].comments, comments);
+    assert.deepEqual(applyToBook(after, undoOf(edit)), before);
+  }
 });
 
 test("changeFor: the original amount and null both clear the edit", () => {
@@ -336,7 +347,7 @@ test("undoOf: an amount that was not edited goes back to null, not to the origin
   const [row] = buildRows(before);
   const edit = [changeFor(row, { adjustedCents: 0 })];
   assert.deepEqual(undoOf(edit), [{
-    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 0 }, to: { subcategory_id: GROCERY, adjusted_cents: null },
+    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 0, comments: null }, to: { subcategory_id: GROCERY, adjusted_cents: null, comments: null },
   }]);
   const [edited] = buildRows(applyToBook(before, edit));
   assert.equal(undoOf([changeFor(edited, { adjustedCents: edited.costCents })])[0].from.adjusted_cents, null);

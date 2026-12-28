@@ -200,7 +200,9 @@ def values(subcategory_id, adjusted_cents=None):
 
 
 def change(row_id, before, after):
-    return {"id": row_id, "from": before, "to": after}
+    # Both sides keep the row's comment from EditTest.setUp unless a test names another one.
+    comments = {"comments": "two bags" if row_id == 11 else None}
+    return {"id": row_id, "from": before and comments | before, "to": after and comments | after}
 
 
 class EditTest(ServerCase):
@@ -272,6 +274,15 @@ class EditTest(ServerCase):
                 self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "2", "2", "30.00", "None", "None")})
                 self.edit(change(13, values(2), values(2, 1000)))
 
+    def test_comment_edit_changes_only_the_comment(self):
+        for row_id, before, after in ((12, None, "Café <b>50% off</b>"), (11, "two bags", None)):
+            with self.subTest(row_id):
+                there = change(row_id, values(1) | {"comments": before}, values(1) | {"comments": after})
+                self.edit(there)
+                self.assert_changed({row_id: (*self.before[row_id][:-1], str(after))})
+                self.edit({"id": row_id, "from": there["to"], "to": there["from"]})
+                self.assert_changed({})
+
     def test_undo_restores_rows_with_different_values(self):
         changes = [change(11, values(1), values(2, 500)), change(13, values(2, 1000), values(1))]
         self.edit(*changes)
@@ -296,6 +307,7 @@ class EditTest(ServerCase):
             "category": change(13, values(1, 1000), values(1, 0)),
             "amount": change(13, values(2, 1001), values(1, 0)),
             "amount edited meanwhile": change(13, values(2), values(1, 0)),
+            "comment": change(13, values(2, 1000) | {"comments": "stale"}, values(1, 0)),
             "missing row": change(999, values(1), values(2)),
             "ID beyond bigint": change(10**30, values(1), values(2)),
         }.items():
@@ -323,13 +335,16 @@ class EditTest(ServerCase):
         for key in good:
             bodies[f"missing {key}"] = {"changes": [{k: v for k, v in good.items() if k != key}]}
         for side in ("from", "to"):
-            for key in values(1):
+            for key in good[side]:
                 short = {k: v for k, v in good[side].items() if k != key}
                 bodies[f"missing {side}.{key}"] = {"changes": [good | {side: short}]}
             for cents in (12.5, True, "0", 10000000000, -10000000000):
-                bodies[f"{side}.adjusted_cents {cents!r}"] = {"changes": [good | {side: values(1, cents)}]}
+                bodies[f"{side}.adjusted_cents {cents!r}"] = {"changes": [good | {side: good[side] | values(1, cents)}]}
+            for comments in (5, True, ["x"], "x" * 1001, "a\0b"):
+                bodies[f"{side}.comments {str(comments)[:9]!r}"] = {
+                    "changes": [good | {side: good[side] | {"comments": comments}}]}
             for subcategory_id in (None, True, "1", 1.0):
-                bodies[f"{side}.subcategory_id {subcategory_id!r}"] = {"changes": [good | {side: values(subcategory_id)}]}
+                bodies[f"{side}.subcategory_id {subcategory_id!r}"] = {"changes": [good | {side: good[side] | values(subcategory_id)}]}
         for row_id in (None, True, "11", 11.0, [11]):
             bodies[f"id {row_id!r}"] = {"changes": [good | {"id": row_id}]}
         for name, body in bodies.items():

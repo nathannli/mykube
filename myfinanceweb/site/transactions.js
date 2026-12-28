@@ -120,6 +120,21 @@ function amountEditor(row, onAmount) {
   return form;
 }
 
+function commentEditor(row, onComment) {
+  const input = el("input", {
+    type: "text", "aria-label": "Comment", placeholder: "Comment", autocomplete: "off", maxlength: 1000, value: row.comments ?? "",
+  });
+  const form = el("form", { class: "editor" },
+    input,
+    el("button", { type: "submit", class: "button" }, "Save"),
+    el("button", { type: "button", class: "button cancel" }, "Cancel"));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    onComment(input.value.trim() || null);
+  });
+  return form;
+}
+
 function cellButton(id, label, content, createEditor) {
   const button = el("button", { type: "button", class: "cell", id, "aria-label": label, "aria-expanded": "false" }, ...content);
   button.addEventListener("click", (event) => {
@@ -156,7 +171,8 @@ export function drawTransactions(state, rows, save) {
 
   const edit = (openerId, editedRows, values) => {
     const changes = editedRows.map((row) => changeFor(row, values)).filter(({ from, to }) =>
-      from.subcategory_id !== to.subcategory_id || from.adjusted_cents !== to.adjusted_cents);
+      from.subcategory_id !== to.subcategory_id || from.adjusted_cents !== to.adjusted_cents ||
+      from.comments !== to.comments);
     if (changes.length > 0) return save(changes, openerId);
     closeEditor();
     $(openerId).focus();
@@ -178,6 +194,13 @@ export function drawTransactions(state, rows, save) {
     return cellButton(id, `Edit amount ${text}, ${nameOf(row)}`, content,
       () => amountEditor(row, (adjustedCents) => edit(id, [row], { adjustedCents })));
   };
+  const commentCell = (row) => {
+    const id = `edit-comment-${row.id}`;
+    const button = cellButton(id, `${row.comments ? `Edit comment ${row.comments}` : "Add comment"}, ${nameOf(row)}`,
+      [row.comments || "Add comment"], () => commentEditor(row, (comments) => edit(id, [row], { comments })));
+    button.classList.add("muted", row.comments ? "comment" : "add-comment");
+    return button;
+  };
   const categoryCell = (row) => {
     const id = `edit-category-${row.id}`;
     return cellButton(id, `Edit category ${row.label}, ${nameOf(row)}`, [row.label],
@@ -188,7 +211,7 @@ export function drawTransactions(state, rows, save) {
     el("tr", {},
       el("td", { class: "tick" }, tick(row)),
       el("td", { class: "date" }, row.date),
-      el("td", { class: "merchant" }, row.merchant, row.comments && el("span", { class: "comment muted" }, row.comments)),
+      el("td", { class: "merchant" }, row.merchant, " ", commentCell(row)),
       el("td", { class: "number amount" }, amountCell(row)),
       el("td", { class: "category" }, categoryCell(row)))));
 

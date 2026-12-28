@@ -37,15 +37,18 @@ QUERIES = {
 EDIT = """
     UPDATE expenses e
     SET subcategory_id = s.id, category_id = s.category_id,
-        adjusted_cost = NULLIF(%(to_cents)s::numeric / 100, e.cost)
+        adjusted_cost = NULLIF(%(to_cents)s::numeric / 100, e.cost),
+        comments = %(to_comments)s
     FROM subcategories s
     WHERE s.id = %(to_subcategory)s AND e.id = %(id)s
       AND e.subcategory_id = %(from_subcategory)s
       AND e.adjusted_cost IS NOT DISTINCT FROM %(from_cents)s::numeric / 100
+      AND e.comments IS NOT DISTINCT FROM %(from_comments)s::text
 """
 
 MAX_CHANGES = 500
 MAX_CENTS = 9_999_999_999  # numeric(10,2)
+MAX_COMMENT = 1000
 
 app = Flask(__name__, static_folder=None)
 
@@ -86,13 +89,15 @@ def parse_changes(body: object) -> list[dict[str, Any]]:
                 "id": change["id"],
                 "from_subcategory": change["from"]["subcategory_id"],
                 "from_cents": change["from"]["adjusted_cents"],
+                "from_comments": change["from"]["comments"],
                 "to_subcategory": change["to"]["subcategory_id"],
                 "to_cents": change["to"]["adjusted_cents"],
+                "to_comments": change["to"]["comments"],
             }
             for change in changes
         ]
     except (KeyError, TypeError):
-        raise BadChange("a change needs id, from and to, each with subcategory_id and adjusted_cents") from None
+        raise BadChange("a change needs id, from and to, each with subcategory_id, adjusted_cents and comments") from None
     for change in parsed:
         # type() and not isinstance(), because True is an int.
         if any(type(change[key]) is not int for key in ("id", "from_subcategory", "to_subcategory")):
@@ -100,6 +105,12 @@ def parse_changes(body: object) -> list[dict[str, Any]]:
         for cents in (change["from_cents"], change["to_cents"]):
             if cents is not None and (type(cents) is not int or abs(cents) > MAX_CENTS):
                 raise BadChange("adjusted_cents must be null or whole cents that fit the column")
+        for comments in (change["from_comments"], change["to_comments"]):
+            # Postgres text cannot hold a NUL character.
+            if comments is not None and (
+                not isinstance(comments, str) or len(comments) > MAX_COMMENT or "\0" in comments
+            ):
+                raise BadChange(f"comments must be null or text of at most {MAX_COMMENT} characters")
     if len({change["id"] for change in parsed}) != len(parsed):
         raise BadChange("an id is repeated")
     return parsed

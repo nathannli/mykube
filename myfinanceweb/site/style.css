@@ -657,6 +657,10 @@ table {
   display: block;
 }
 
+.add-comment {
+  margin-left: 6px;
+}
+
 /* Editing */
 
 .editing {
@@ -724,6 +728,10 @@ table {
   font-size: 14px;
   text-align: left;
   white-space: normal;
+}
+
+.merchant .editor {
+  left: 0;
 }
 
 .editor input {
@@ -929,6 +937,11 @@ table {
 
   .cell {
     min-height: 32px;
+  }
+
+  .add-comment {
+    display: block;
+    margin-left: 0;
   }
 
   .editor {
