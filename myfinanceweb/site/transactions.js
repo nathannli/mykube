@@ -1,6 +1,7 @@
 import { el } from "./charts.js";
-import { changeFor, formatCents, parseCents, totals } from "./logic.js";
+import { changesFor, formatCents, isChanged, parseCents, splitStatus, totals } from "./logic.js";
 
+const MAX_PARTS = 20;
 const ROWS_KEY = "myfinanceweb.rows";
 
 const $ = (id) => document.getElementById(id);
@@ -18,9 +19,21 @@ try {
 }
 
 function amount(row) {
-  return row.adjustedCents === null
-    ? [formatCents(row.cents)]
-    : [formatCents(row.cents), " ", el("span", { class: "muted" }, `(was ${formatCents(row.costCents)})`)];
+  const notes = [];
+  if (row.part !== null) notes.push(`(part of ${formatCents(row.totalCents)})`);
+  else if (row.adjustedCents !== null) notes.push(`(was ${formatCents(row.costCents)})`);
+  if (row.badSplit) notes.push("split does not add up");
+  return [formatCents(row.cents), ...notes.flatMap((note) => [" ", el("span", { class: "muted" }, note)])];
+}
+
+// One group per category. `first(category)` can add an option on top of its subcategories.
+export function subcategoryGroups({ categories, subcategories }, first = () => null) {
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  return categories.toSorted(byName).map((category) =>
+    el("optgroup", { label: category.name },
+      first(category),
+      ...subcategories.filter((item) => item.category_id === category.id).toSorted(byName)
+        .map((item) => el("option", { value: `subcategory-${item.id}` }, `${category.name} / ${item.name}`))));
 }
 
 function openEditor(opener, editor) {
@@ -97,17 +110,20 @@ function categoryEditor({ categories, subcategories }, onChoose) {
     input, list, none, el("button", { type: "button", class: "button cancel" }, "Close"));
 }
 
-function amountEditor(row, onAmount) {
+function amountEditor(row, onAmount, onSplit) {
   const input = el("input", {
     type: "text", "aria-label": "Amount", "aria-describedby": "amount-error", autocomplete: "off", value: formatCents(row.cents),
   });
   const error = el("p", { class: "error", id: "amount-error", role: "alert" });
   const restore = el("button", { type: "button", class: "button" }, "Restore original");
   restore.addEventListener("click", () => onAmount(null));
+  const split = el("button", { type: "button", class: "button" }, "Split");
+  split.addEventListener("click", onSplit);
   const form = el("form", { class: "editor" },
     input, error,
     el("button", { type: "submit", class: "button" }, "Save"),
     el("button", { type: "button", class: "button cancel" }, "Cancel"),
+    row.cents === 0 ? null : split,
     row.adjustedCents === null ? null : restore);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -117,6 +133,75 @@ function amountEditor(row, onAmount) {
     if (cents === null) input.focus();
     else onAmount(cents);
   });
+  return form;
+}
+
+function splitEditor(row, taxonomy, onSplits) {
+  const total = formatCents(row.totalCents);
+  const list = el("div", { class: "parts" });
+  const left = el("p", { class: "muted", role: "status" });
+  const error = el("p", { class: "error", role: "alert" });
+  const add = el("button", { type: "button", class: "button" }, "Add part");
+
+  const read = () => [...list.children].map((part) => {
+    const subcategory = part.querySelector("select").value;
+    return {
+      cents: parseCents(part.querySelector("input").value),
+      subcategory_id: subcategory ? Number(subcategory.split("-")[1]) : null,
+    };
+  });
+  const update = () => {
+    const parts = [...list.children];
+    parts.forEach((part, index) => {
+      part.querySelector("input").setAttribute("aria-label", `Amount of part ${index + 1}`);
+      part.querySelector("select").setAttribute("aria-label", `Category of part ${index + 1}`);
+      part.querySelector("button").setAttribute("aria-label", `Remove part ${index + 1}`);
+      part.querySelector("button").disabled = parts.length <= 2;
+    });
+    add.disabled = parts.length >= MAX_PARTS;
+    left.textContent = `Left: ${formatCents(splitStatus(read(), row.totalCents).left)}`;
+    error.textContent = "";
+  };
+  const addPart = (cents, subcategoryId) => {
+    const input = el("input", { type: "text", autocomplete: "off", value: cents === null ? "" : formatCents(cents) });
+    const select = el("select", { autocomplete: "off" }, el("option", { value: "" }, "Category"), ...subcategoryGroups(taxonomy));
+    if (subcategoryId !== null) select.value = `subcategory-${subcategoryId}`;
+    const remove = el("button", { type: "button", class: "button" }, "Remove");
+    const part = el("div", { class: "part" }, input, select, remove);
+    remove.addEventListener("click", () => {
+      part.remove();
+      update();
+      list.querySelector("input").focus();
+    });
+    list.append(part);
+    return input;
+  };
+  const saved = row.splits ?? [{ cents: row.totalCents, subcategory_id: row.ownSubcategoryId }, { cents: null, subcategory_id: null }];
+  for (const { cents, subcategory_id: subcategoryId } of saved) addPart(cents, subcategoryId);
+  add.addEventListener("click", () => {
+    const input = addPart(null, null);
+    update();
+    input.focus();
+  });
+
+  const unsplit = el("button", { type: "button", class: "button" }, "Remove split");
+  unsplit.addEventListener("click", () => onSplits(null));
+  const form = el("form", { class: "editor split", "aria-label": `Split ${total}` },
+    el("p", {}, el("strong", {}, `Split ${total}`), row.adjustedCents === null ? null : ` (was ${formatCents(row.costCents)})`),
+    list, add, left, error,
+    el("div", { class: "split-actions" },
+      el("button", { type: "submit", class: "button" }, "Save"),
+      el("button", { type: "button", class: "button cancel" }, "Cancel"),
+      row.splits === null ? null : unsplit));
+  form.addEventListener("input", update);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const parts = read();
+    const { problem } = splitStatus(parts, row.totalCents);
+    error.textContent = problem;
+    if (!problem) onSplits(parts);
+  });
+  update();
   return form;
 }
 
@@ -164,45 +249,49 @@ export function drawTransactions(state, rows, save) {
   const first = page * pageSize;
   const shown = rows.slice(first, first + pageSize);
 
+  const count = new Set(rows.map((row) => row.id)).size; // the parts of a split are one transaction
   $("transactions-count").textContent = rows.length === 0
     ? "No transactions match these filters."
-    : `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "transaction" : "transactions"}, total ${formatCents(totals(rows, {}).total)}`;
+    : `${count.toLocaleString("en-US")} ${count === 1 ? "transaction" : "transactions"}, total ${formatCents(totals(rows, {}).total)}`;
   $("transactions-table").hidden = rows.length === 0;
 
   const edit = (openerId, editedRows, values) => {
-    const changes = editedRows.map((row) => changeFor(row, values)).filter(({ from, to }) =>
-      from.subcategory_id !== to.subcategory_id || from.adjusted_cents !== to.adjusted_cents ||
-      from.comments !== to.comments);
+    const changes = changesFor(editedRows, values).filter(isChanged);
     if (changes.length > 0) return save(changes, openerId);
     closeEditor();
-    $(openerId).focus();
+    $(openerId)?.focus();
   };
-  const nameOf = (row) => `${row.date} ${row.merchant ?? ""}`;
+  const nameOf = (row) => `${row.date} ${row.merchant ?? ""}${row.part === null ? "" : `, part ${row.part + 1}`}`;
   const tick = (row) => {
     const input = el("input", { type: "checkbox", autocomplete: "off", "aria-label": `Select ${nameOf(row)}` });
     input.addEventListener("change", () => {
-      if (input.checked) ticked.add(row.id);
-      else ticked.delete(row.id);
+      if (input.checked) ticked.add(row.key);
+      else ticked.delete(row.key);
       drawSelection(shown);
     });
     return el("label", { class: "check" }, input);
   };
   const amountCell = (row) => {
-    const id = `edit-amount-${row.id}`;
+    const id = `edit-amount-${row.key}`;
     const content = amount(row);
     const text = content.map((part) => part.textContent ?? part).join("");
     return cellButton(id, `Edit amount ${text}, ${nameOf(row)}`, content,
-      () => amountEditor(row, (adjustedCents) => edit(id, [row], { adjustedCents })));
+      () => {
+        // The first part has the ID of the whole transaction, so the focus lands there after the save.
+        const split = () => splitEditor(row, state.taxonomy, (splits) => edit(`edit-amount-${row.id}`, [row], { splits }));
+        return row.splits !== null ? split()
+          : amountEditor(row, (adjustedCents) => edit(id, [row], { adjustedCents }), () => openEditor($(id), split()));
+      });
   };
   const commentCell = (row) => {
-    const id = `edit-comment-${row.id}`;
+    const id = `edit-comment-${row.key}`;
     const button = cellButton(id, `${row.comments ? `Edit comment ${row.comments}` : "Add comment"}, ${nameOf(row)}`,
       [row.comments || "Add comment"], () => commentEditor(row, (comments) => edit(id, [row], { comments })));
     button.classList.add("muted", row.comments ? "comment" : "add-comment");
     return button;
   };
   const categoryCell = (row) => {
-    const id = `edit-category-${row.id}`;
+    const id = `edit-category-${row.key}`;
     return cellButton(id, `Edit category ${row.label}, ${nameOf(row)}`, [row.label],
       () => categoryEditor(state.taxonomy, (choice) => edit(id, [row], { subcategoryId: choice.id })));
   };
@@ -218,13 +307,13 @@ export function drawTransactions(state, rows, save) {
   drawSelection(shown);
   $("tick-all").onchange = (event) => {
     ticked.clear();
-    if (event.target.checked) for (const row of shown) ticked.add(row.id);
+    if (event.target.checked) for (const row of shown) ticked.add(row.key);
     for (const input of $("transactions-rows").querySelectorAll(".tick input")) input.checked = event.target.checked;
     drawSelection(shown);
   };
   $("change-category").onclick = ({ currentTarget }) => openEditor(currentTarget, categoryEditor(state.taxonomy, (choice) => {
-    const chosen = shown.filter((row) => ticked.has(row.id));
-    if (chosen.length > 1 && !confirm(`Change category of ${chosen.length} transactions to ${choice.label}?`)) return;
+    const chosen = shown.filter((row) => ticked.has(row.key));
+    if (chosen.length > 1 && !confirm(`Change category of ${chosen.length} rows to ${choice.label}?`)) return;
     edit("change-category", chosen, { subcategoryId: choice.id });
   }));
 

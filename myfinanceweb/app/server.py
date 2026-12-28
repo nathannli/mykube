@@ -26,7 +26,10 @@ QUERIES = {
         SELECT id, to_char(date, 'YYYY-MM-DD') AS date, merchant,
                (cost * 100)::bigint AS cost_cents,
                (adjusted_cost * 100)::bigint AS adjusted_cents,
-               subcategory_id, comments
+               subcategory_id, comments,
+               (SELECT json_agg(json_build_object('cents', (amount * 100)::bigint, 'subcategory_id', p.subcategory_id)
+                                ORDER BY position)
+                FROM expense_splits p WHERE p.expense_id = expenses.id) AS splits
         FROM expenses
         WHERE %(since)s::date IS NULL OR date >= %(since)s::date
         ORDER BY id
@@ -46,7 +49,10 @@ EDIT = """
       AND e.comments IS NOT DISTINCT FROM %(from_comments)s::text
 """
 
+SPLITS = "SELECT (amount * 100)::bigint, subcategory_id FROM expense_splits WHERE expense_id = %s ORDER BY position"
+
 MAX_CHANGES = 500
+MAX_PARTS = 20
 MAX_CENTS = 9_999_999_999  # numeric(10,2)
 MAX_COMMENT = 1000
 
@@ -78,6 +84,22 @@ def load_book(book: str) -> dict[str, list[dict[str, Any]]]:
         }
 
 
+def _parse_splits(splits: object) -> list[tuple[int, int]]:
+    """Return (cents, subcategory_id) of each part. An expense that is not split has none."""
+    if splits is None:
+        return []
+    if not isinstance(splits, list) or not 2 <= len(splits) <= MAX_PARTS:
+        raise BadChange(f"splits must be null or a list of 2 to {MAX_PARTS} parts")
+    parts = []
+    for part in splits:
+        if not isinstance(part, dict) or any(type(part.get(key)) is not int for key in ("cents", "subcategory_id")):
+            raise BadChange("a part needs cents and subcategory_id, both integers")
+        if not 0 < abs(part["cents"]) <= MAX_CENTS:
+            raise BadChange("the cents of a part must not be 0 and must fit the column")
+        parts.append((part["cents"], part["subcategory_id"]))
+    return parts
+
+
 def parse_changes(body: object) -> list[dict[str, Any]]:
     """Return the parameters of EDIT for each change."""
     changes = body.get("changes") if isinstance(body, dict) else None
@@ -90,14 +112,16 @@ def parse_changes(body: object) -> list[dict[str, Any]]:
                 "from_subcategory": change["from"]["subcategory_id"],
                 "from_cents": change["from"]["adjusted_cents"],
                 "from_comments": change["from"]["comments"],
+                "from_splits": _parse_splits(change["from"]["splits"]),
                 "to_subcategory": change["to"]["subcategory_id"],
                 "to_cents": change["to"]["adjusted_cents"],
                 "to_comments": change["to"]["comments"],
+                "to_splits": _parse_splits(change["to"]["splits"]),
             }
             for change in changes
         ]
     except (KeyError, TypeError):
-        raise BadChange("a change needs id, from and to, each with subcategory_id, adjusted_cents and comments") from None
+        raise BadChange("a change needs id, from and to, each with subcategory_id, adjusted_cents, comments and splits") from None
     for change in parsed:
         # type() and not isinstance(), because True is an int.
         if any(type(change[key]) is not int for key in ("id", "from_subcategory", "to_subcategory")):
@@ -116,16 +140,42 @@ def parse_changes(body: object) -> list[dict[str, Any]]:
     return parsed
 
 
+def _apply_splits(conn: psycopg.Connection, change: dict[str, Any]) -> None:
+    """Replace the parts of an expense. EDIT has locked its row, so no other edit can change them meanwhile."""
+    before, after = change["from_splits"], change["to_splits"]
+    if conn.execute(SPLITS, (change["id"],)).fetchall() != before:
+        raise Conflict
+    if (before, change["from_cents"]) == (after, change["to_cents"]):
+        return
+    if after:
+        total = conn.execute(
+            "SELECT (COALESCE(adjusted_cost, cost) * 100)::bigint FROM expenses WHERE id = %s", (change["id"],)
+        ).fetchone()[0]
+        if sum(cents for cents, _ in after) != total:
+            raise BadChange("the parts do not add up to the amount")
+    if before != after:
+        conn.execute("DELETE FROM expense_splits WHERE expense_id = %s", (change["id"],))
+        for position, (cents, subcategory_id) in enumerate(after):
+            conn.execute(
+                "INSERT INTO expense_splits (expense_id, position, subcategory_id, amount)"
+                " VALUES (%s, %s, %s, %s::numeric / 100)",
+                (change["id"], position, subcategory_id, cents),
+            )
+
+
 def apply_changes(book: str, changes: list[dict[str, Any]]) -> int:
     """Apply all changes, or none when one of them raises."""
     # Without a lock timeout, a row locked by another session would block the edit forever.
     with psycopg.connect(_database_url(book), connect_timeout=5, options="-c lock_timeout=5s") as conn:
         known = {row[0] for row in conn.execute("SELECT id FROM subcategories")}
-        if any(change["to_subcategory"] not in known for change in changes):
+        used = {change["to_subcategory"] for change in changes}
+        used |= {subcategory_id for change in changes for _, subcategory_id in change["to_splits"]}
+        if not used <= known:
             raise BadChange("unknown subcategory")
         for change in changes:
             if conn.execute(EDIT, change).rowcount != 1:
                 raise Conflict
+            _apply_splits(conn, change)
     return len(changes)
 
 
