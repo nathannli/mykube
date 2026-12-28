@@ -707,7 +707,7 @@ table {
 
 /* The bar below must not cover a control that gets the focus. */
 .transactions button, .transactions input {
-  scroll-margin-bottom: 80px;
+  scroll-margin-bottom: 92px;
 }
 
 .editor {
@@ -784,7 +784,7 @@ table {
 .edit-bar {
   position: sticky;
   z-index: 2;
-  bottom: 0;
+  bottom: 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -793,9 +793,13 @@ table {
 }
 
 .edit-bar.has-status, .edit-bar:has(#selection:not([hidden])) {
-  padding: 10px 0;
+  /* A floating card: iOS Safari shows the page below the bar, behind its own address bar. */
+  margin-top: 12px;
+  padding: 10px 12px;
   background: var(--surface);
-  border-top: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 .edit-group {
