@@ -309,14 +309,27 @@ export function drawTransactions(state, rows, save) {
         onCapital: () => edit(`edit-category-${row.id}`, [row], { isCapital: !row.isCapital }),
       }));
   };
+  const capitalCell = (row) => {
+    const id = `edit-capital-${row.key}`;
+    const label = row.isCapital ? "Capital" : "Non-capital";
+    const button = el("button", {
+      type: "button", class: `cell${row.isCapital ? "" : " muted"}`, id,
+      "aria-label": `${label}, click to mark ${row.isCapital ? "non-capital" : "capital"}, ${nameOf(row)}`,
+    }, label);
+    button.addEventListener("click", (event) => {
+      if (event.detail < 2) edit(`edit-capital-${row.id}`, [row], { isCapital: !row.isCapital });
+    });
+    return button;
+  };
 
   $("transactions-rows").replaceChildren(...shown.map((row) =>
     el("tr", {},
       el("td", { class: "tick" }, tick(row)),
       el("td", { class: "date" }, row.date),
-      el("td", { class: "merchant" }, row.merchant, ...(row.isCapital ? [" ", el("span", { class: "badge" }, "Capital")] : []), " ", commentCell(row)),
+      el("td", { class: "merchant" }, row.merchant, " ", commentCell(row)),
       el("td", { class: "number amount" }, amountCell(row)),
-      el("td", { class: "category" }, categoryCell(row)))));
+      el("td", { class: "category" }, categoryCell(row)),
+      el("td", { class: "capital" }, capitalCell(row)))));
 
   drawSelection(shown);
   $("tick-all").onchange = (event) => {
