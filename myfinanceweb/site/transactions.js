@@ -60,7 +60,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") document.querySelector(".editor .cancel")?.click();
 });
 
-function categoryEditor({ categories, subcategories }, onChoose) {
+function categoryEditor({ categories, subcategories }, onChoose, onSplit = null) {
   const names = new Map(categories.map((category) => [category.id, category.name]));
   const choices = subcategories
     .map((item) => ({ id: item.id, label: `${names.get(item.category_id)} / ${item.name}` }))
@@ -106,24 +106,25 @@ function categoryEditor({ categories, subcategories }, onChoose) {
   });
   list.addEventListener("mousedown", (event) => event.preventDefault()); // keeps the focus in the input
   draw();
+  const split = onSplit && el("button", { type: "button", class: "button" }, "Split");
+  split?.addEventListener("click", onSplit);
   return el("div", { class: "editor" },
-    input, list, none, el("button", { type: "button", class: "button cancel" }, "Close"));
+    input, list, none,
+    el("button", { type: "button", class: "button cancel" }, "Close"),
+    split);
 }
 
-function amountEditor(row, onAmount, onSplit) {
+function amountEditor(row, onAmount) {
   const input = el("input", {
     type: "text", "aria-label": "Amount", "aria-describedby": "amount-error", autocomplete: "off", value: formatCents(row.cents),
   });
   const error = el("p", { class: "error", id: "amount-error", role: "alert" });
   const restore = el("button", { type: "button", class: "button" }, "Restore original");
   restore.addEventListener("click", () => onAmount(null));
-  const split = el("button", { type: "button", class: "button" }, "Split");
-  split.addEventListener("click", onSplit);
   const form = el("form", { class: "editor" },
     input, error,
     el("button", { type: "submit", class: "button" }, "Save"),
     el("button", { type: "button", class: "button cancel" }, "Cancel"),
-    row.cents === 0 ? null : split,
     row.adjustedCents === null ? null : restore);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -276,12 +277,9 @@ export function drawTransactions(state, rows, save) {
     const content = amount(row);
     const text = content.map((part) => part.textContent ?? part).join("");
     return cellButton(id, `Edit amount ${text}, ${nameOf(row)}`, content,
-      () => {
-        // The first part has the ID of the whole transaction, so the focus lands there after the save.
-        const split = () => splitEditor(row, state.taxonomy, (splits) => edit(`edit-amount-${row.id}`, [row], { splits }));
-        return row.splits !== null ? split()
-          : amountEditor(row, (adjustedCents) => edit(id, [row], { adjustedCents }), () => openEditor($(id), split()));
-      });
+      () => (row.splits !== null
+        ? splitEditor(row, state.taxonomy, (splits) => edit(`edit-amount-${row.id}`, [row], { splits }))
+        : amountEditor(row, (adjustedCents) => edit(id, [row], { adjustedCents }))));
   };
   const commentCell = (row) => {
     const id = `edit-comment-${row.key}`;
@@ -292,8 +290,10 @@ export function drawTransactions(state, rows, save) {
   };
   const categoryCell = (row) => {
     const id = `edit-category-${row.key}`;
+    const split = () => splitEditor(row, state.taxonomy, (splits) => edit(`edit-category-${row.id}`, [row], { splits }));
     return cellButton(id, `Edit category ${row.label}, ${nameOf(row)}`, [row.label],
-      () => categoryEditor(state.taxonomy, (choice) => edit(id, [row], { subcategoryId: choice.id })));
+      () => categoryEditor(state.taxonomy, (choice) => edit(id, [row], { subcategoryId: choice.id }),
+        row.totalCents === 0 && row.splits === null ? null : () => openEditor($(id), split())));
   };
 
   $("transactions-rows").replaceChildren(...shown.map((row) =>

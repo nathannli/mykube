@@ -33,7 +33,7 @@ The Kubernetes probes use `/`, never `/healthz`. `/healthz` can take 10 seconds 
 
 ### edit rules
 
-The transactions table edits the category, amount and comment of one transaction, or the category of several ticked rows. **Split** in the amount editor divides one transaction over several categories; each part is then its own row. Undo reverses the last save, until the page is reloaded or the book is switched. These rules hold for every change to an amount:
+The transactions table edits the category, amount and comment of one transaction, or the category of several ticked rows. **Split** in the category menu divides one transaction over several categories; each part is then its own row. Undo reverses the last save, until the page is reloaded or the book is switched. These rules hold for every change to an amount:
 
 - An edited amount goes to `expenses.adjusted_cost`.
 - `cost` is never overwritten. The statement loader uses it to recognize transactions that are already loaded.
