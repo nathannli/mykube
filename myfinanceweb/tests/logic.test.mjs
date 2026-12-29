@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildRows, dataThrough, dateRangeText, periodOptions, periodRange, comparisonRange, totals, change,
+  buildRows, sliceByCapital, dataThrough, dateRangeText, periodOptions, periodRange, comparisonRange, totals, change,
   rankCategories, rankSubcategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
   parseCents, formatCents, changesFor, isChanged, splitStatus, undoOf, applyToBook,
 } from "../site/logic.js";
@@ -11,7 +11,7 @@ const HOME = 1, FOOD = 2, TRAVEL = 3;
 const RENT = 1, HOME_OTHER = 2, GROCERY = 3, FOOD_OTHER = 4, RAIL = 5;
 
 const tx = (id, date, cost_cents, subcategory_id, extra = {}) =>
-  ({ id, date, merchant: "Example Shop", cost_cents, adjusted_cents: null, subcategory_id, comments: null, splits: null, ...extra });
+  ({ id, date, merchant: "Example Shop", cost_cents, adjusted_cents: null, subcategory_id, comments: null, splits: null, is_capital: false, ...extra });
 
 const book = (...transactions) => ({
   expense_types: [{ id: 1, type: "Variable" }, { id: 2, type: "Fixed" }],
@@ -45,7 +45,7 @@ test("buildRows: an adjustment to 0 counts, a null adjustment falls back to cost
 test("buildRows: full row shape, with the type in lower case", () => {
   assert.deepEqual(rowsOf(tx(7, "2026-12-02", 4500, RENT, { adjusted_cents: 4000, comments: "note" })), [{
     id: 7, key: "7", part: null, splits: null, badSplit: false, totalCents: 4000, ownSubcategoryId: RENT,
-    date: "2026-12-02", month: "2026-12", year: "2026", merchant: "Example Shop", comments: "note",
+    date: "2026-12-02", month: "2026-12", year: "2026", merchant: "Example Shop", comments: "note", isCapital: false,
     costCents: 4500, adjustedCents: 4000, cents: 4000, subcategoryId: RENT, subcategory: "Rent",
     categoryId: HOME, category: "Home", label: "Home / Rent", type: "fixed",
   }]);
@@ -320,10 +320,14 @@ test("empty book", () => {
 test("changesFor: a missing key keeps the row's value, 0 is a value", () => {
   const [row] = rowsOf(tx(9, "2026-12-01", 4500, GROCERY, { adjusted_cents: 4000 }));
   assert.deepEqual(changeFor(row, { subcategoryId: RAIL }), {
-    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000, comments: null, splits: null }, to: { subcategory_id: RAIL, adjusted_cents: 4000, comments: null, splits: null },
+    id: 9,
+    from: { subcategory_id: GROCERY, adjusted_cents: 4000, comments: null, splits: null, is_capital: false },
+    to: { subcategory_id: RAIL, adjusted_cents: 4000, comments: null, splits: null, is_capital: false },
   });
   assert.deepEqual(changeFor(row, { adjustedCents: 0 }), {
-    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 4000, comments: null, splits: null }, to: { subcategory_id: GROCERY, adjusted_cents: 0, comments: null, splits: null },
+    id: 9,
+    from: { subcategory_id: GROCERY, adjusted_cents: 4000, comments: null, splits: null, is_capital: false },
+    to: { subcategory_id: GROCERY, adjusted_cents: 0, comments: null, splits: null, is_capital: false },
   });
 });
 
@@ -349,7 +353,9 @@ test("undoOf: an amount that was not edited goes back to null, not to the origin
   const [row] = buildRows(before);
   const edit = [changeFor(row, { adjustedCents: 0 })];
   assert.deepEqual(undoOf(edit), [{
-    id: 9, from: { subcategory_id: GROCERY, adjusted_cents: 0, comments: null, splits: null }, to: { subcategory_id: GROCERY, adjusted_cents: null, comments: null, splits: null },
+    id: 9,
+    from: { subcategory_id: GROCERY, adjusted_cents: 0, comments: null, splits: null, is_capital: false },
+    to: { subcategory_id: GROCERY, adjusted_cents: null, comments: null, splits: null, is_capital: false },
   }]);
   const [edited] = buildRows(applyToBook(before, edit));
   assert.equal(undoOf([changeFor(edited, { adjustedCents: edited.costCents })])[0].from.adjusted_cents, null);
@@ -448,4 +454,63 @@ test("splitStatus", () => {
     [[part(6000), part(5000)], 10000, -1000, "The parts must add up to 100.00."],
     [[part(10000)], 10000, 0, "A split needs at least 2 parts."],
   ]) assert.deepEqual(splitStatus(parts, total), { left, problem });
+});
+
+test("sliceByCapital: non_capital + capital == all, and split parts inherit isCapital", () => {
+  const all = buildRows(book(
+    tx(1, "2026-12-01", 1000, GROCERY),
+    tx(2, "2026-12-02", 10000, HOME_OTHER, { splits: SPLITS, is_capital: true }),
+    tx(3, "2026-12-03", 500, RAIL),
+  ));
+  const nonCap = sliceByCapital(all, "non_capital");
+  const cap = sliceByCapital(all, "capital");
+  assert.deepEqual(ids(nonCap), [3, 1]);
+  assert.deepEqual(cap.map((r) => [r.id, r.part, r.isCapital]), [[2, 0, true], [2, 1, true], [2, 2, true]]);
+  assert.equal(totals(nonCap, DEC).total + totals(cap, DEC).total, totals(all, DEC).total);
+  assert.deepEqual(sliceByCapital(all, "all"), all);
+});
+
+test("sparse capital slice: compares against 0 when allRows has data in that period, null otherwise", () => {
+  const all = buildRows(book(
+    tx(1, "2026-11-10", 2000, GROCERY),
+    tx(2, "2026-12-05", 5000, GROCERY, { is_capital: true }),
+    tx(3, "2025-12-05", 1000, RAIL),
+  ));
+  const cap = sliceByCapital(all, "capital");
+  // Nov 2026 has non-capital rows in allRows -> comparison is 0 (not null)
+  const ranked = rankCategories(cap, DEC, NOV, "all", all);
+  assert.deepEqual(ranked.map((c) => [c.category, c.cents, c.compareCents]), [["Food", 5000, 0]]);
+  // Oct 2026 has no rows in allRows -> comparison is null (unknown)
+  const oct = { start: "2026-10-01", end: "2026-10-31" };
+  assert.equal(rankCategories(cap, DEC, oct, "all", all)[0].compareCents, null);
+  // monthlyByYear fills 0 for months present in allRows and null for absent months
+  const monthly = monthlyByYear(cap, all);
+  assert.equal(monthly["2026"][10], 0); // Nov
+  assert.equal(monthly["2026"][11], 5000); // Dec
+  assert.equal(monthly["2026"][9], null); // Oct
+  assert.equal(monthly["2025"][11], 0); // Dec 2025
+  // yearlyTotals keeps 2025 with 0
+  assert.deepEqual(yearlyTotals(cap, all), [
+    { year: "2025", total: 0, fixed: 0, variable: 0 },
+    { year: "2026", total: 5000, fixed: 0, variable: 5000 },
+  ]);
+  // categoryTrend uses 0 in Nov (present in allRows) and null in Oct
+  const trend = categoryTrend(cap, "2026", all);
+  assert.equal(trend[0].values[10], 0);
+  assert.equal(trend[0].values[11], 5000);
+  assert.equal(trend[0].values[9], null);
+});
+
+test("changesFor: isCapital changes whole transaction including all split parts, and undo restores it", () => {
+  const before = splitBook();
+  const rows = buildRows(before);
+  // Ticking parts 0 and 2 of split tx 2 produces one change
+  const mark = changesFor([rows[1], rows[3]], { isCapital: true });
+  assert.equal(mark.length, 1);
+  assert.equal(mark[0].from.is_capital, false);
+  assert.equal(mark[0].to.is_capital, true);
+  assert.equal(isChanged(mark[0]), true);
+  const after = applyToBook(before, mark);
+  assert.deepEqual(buildRows(after).filter((r) => r.id === 2).map((r) => r.isCapital), [true, true, true]);
+  assert.deepEqual(applyToBook(after, undoOf(mark)), before);
 });

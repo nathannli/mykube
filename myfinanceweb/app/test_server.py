@@ -54,13 +54,13 @@ FINANCE = {
     ],
     "transactions": [
         {"id": 1, "date": "2026-12-01", "merchant": "Synthetic Bakery", "cost_cents": 1234,
-         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None},
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False},
         {"id": 2, "date": "2026-12-02", "merchant": "Synthetic Refund", "cost_cents": -510,
-         "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back", "splits": None},
+         "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back", "splits": None, "is_capital": False},
         {"id": 3, "date": "2026-12-03", "merchant": "Synthetic Castle", "cost_cents": 9999999999,
-         "adjusted_cents": 29, "subcategory_id": 2, "comments": None, "splits": None},
+         "adjusted_cents": 29, "subcategory_id": 2, "comments": None, "splits": None, "is_capital": False},
         {"id": 5, "date": "2024-01-01", "merchant": "Synthetic New Year Bakery", "cost_cents": 400,
-         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None},
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False},
     ],
 }
 
@@ -201,8 +201,8 @@ def values(subcategory_id, adjusted_cents=None):
 
 
 def change(row_id, before, after):
-    # Both sides keep the row's comment from EditTest.setUp and no split unless a test names others.
-    kept = {"comments": "two bags" if row_id == 11 else None, "splits": None}
+    # Both sides keep the row's comment from EditTest.setUp, no split and non-capital unless a test names others.
+    kept = {"comments": "two bags" if row_id == 11 else None, "splits": None, "is_capital": False}
     return {"id": row_id, "from": before and kept | before, "to": after and kept | after}
 
 
@@ -229,7 +229,8 @@ class EditTest(ServerCase):
     def rows(self):
         # Straight from the table: the API hides category_id and rows before 2024.
         return {row[0]: tuple(map(str, row[1:])) for row in self.admin.execute("""
-            SELECT id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments FROM expenses
+            SELECT id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments, is_capital
+            FROM expenses
         """)}
 
     def post(self, body, book="finance", headers={"Origin": "http://localhost"}, **options):
@@ -251,15 +252,15 @@ class EditTest(ServerCase):
 
     def test_category_edit_changes_only_subcategory_and_its_category(self):
         self.edit(change(11, values(1), values(2)))
-        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "two bags")})
+        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "two bags", "False")})
 
     def test_category_edit_keeps_an_adjusted_amount(self):
         self.edit(change(13, values(2, 1000), values(1, 1000)))
-        self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "10.00", "None")})
+        self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "10.00", "None", "False")})
 
     def test_amount_edit_keeps_the_original_amount(self):
         self.edit(change(11, values(1), values(1, 0)))
-        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "two bags")})
+        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "two bags", "False")})
         row = next(row for row in self.client.get("/api/books/finance").json["transactions"] if row["id"] == 11)
         self.assertEqual((row["cost_cents"], row["adjusted_cents"]), (4500, 0))
 
@@ -276,7 +277,7 @@ class EditTest(ServerCase):
         for cents in (3000, None):
             with self.subTest(cents):
                 self.edit(change(13, values(2, 1000), values(2, cents)))
-                self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "2", "2", "30.00", "None", "None")})
+                self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "2", "2", "30.00", "None", "None", "False")})
                 self.edit(change(13, values(2), values(2, 1000)))
 
     def test_comment_edit_changes_only_the_comment(self):
@@ -284,9 +285,18 @@ class EditTest(ServerCase):
             with self.subTest(row_id):
                 there = change(row_id, values(1) | {"comments": before}, values(1) | {"comments": after})
                 self.edit(there)
-                self.assert_changed({row_id: (*self.before[row_id][:-1], str(after))})
+                self.assert_changed({row_id: (*self.before[row_id][:-2], str(after), "False")})
                 self.edit({"id": row_id, "from": there["to"], "to": there["from"]})
                 self.assert_changed({})
+
+    def test_capital_edit_changes_only_is_capital(self):
+        there = change(11, values(1) | {"is_capital": False}, values(1) | {"is_capital": True})
+        self.edit(there)
+        self.assert_changed({11: (*self.before[11][:-1], "True")})
+        row = next(row for row in self.client.get("/api/books/finance").json["transactions"] if row["id"] == 11)
+        self.assertIs(row["is_capital"], True)
+        self.edit({"id": 11, "from": there["to"], "to": there["from"]})
+        self.assert_changed({})
 
     def parts(self):
         return self.admin.execute(
@@ -382,8 +392,8 @@ class EditTest(ServerCase):
         changes = [change(11, values(1), values(2, 500)), change(13, values(2, 1000), values(1))]
         self.edit(*changes)
         self.assert_changed({
-            11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "5.00", "two bags"),
-            13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "None", "None"),
+            11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "5.00", "two bags", "False"),
+            13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "None", "None", "False"),
         })
         self.edit(*({"id": c["id"], "from": c["to"], "to": c["from"]} for c in changes))
         self.assert_changed({})
@@ -391,8 +401,8 @@ class EditTest(ServerCase):
     def test_same_date_and_merchant_can_both_be_zero(self):
         self.edit(change(11, values(1), values(1, 0)), change(12, values(1), values(1, 0)))
         self.assert_changed({
-            11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "two bags"),
-            12: ("2026-12-04", "Synthetic Market", "1", "1", "20.00", "0.00", "None"),
+            11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "two bags", "False"),
+            12: ("2026-12-04", "Synthetic Market", "1", "1", "20.00", "0.00", "None", "False"),
         })
 
     def test_conflict_changes_nothing(self):
@@ -403,6 +413,7 @@ class EditTest(ServerCase):
             "amount": change(13, values(2, 1001), values(1, 0)),
             "amount edited meanwhile": change(13, values(2), values(1, 0)),
             "comment": change(13, values(2, 1000) | {"comments": "stale"}, values(1, 0)),
+            "capital": change(13, values(2, 1000) | {"is_capital": True}, values(1, 0)),
             "missing row": change(999, values(1), values(2)),
             "ID beyond bigint": change(10**30, values(1), values(2)),
         }.items():
@@ -438,6 +449,9 @@ class EditTest(ServerCase):
             for comments in (5, True, ["x"], "x" * 1001, "a\0b"):
                 bodies[f"{side}.comments {str(comments)[:9]!r}"] = {
                     "changes": [good | {side: good[side] | {"comments": comments}}]}
+            for capital in (None, 0, 1, "false", []):
+                bodies[f"{side}.is_capital {capital!r}"] = {
+                    "changes": [good | {side: good[side] | {"is_capital": capital}}]}
             good_part = {"cents": 2000, "subcategory_id": 1}
             for name, splits in {
                 "text": "x", "object": {}, "empty": [], "one part": [good_part], "21 parts": [good_part] * 21,
@@ -485,7 +499,7 @@ class EditTest(ServerCase):
         response = self.post({"changes": [change(11, values(1), values(2))]},
                              headers={"Origin": "https://myfinance.internal", "Host": "myfinance.internal"})
         self.assertEqual((response.status_code, response.json), (200, {"updated": 1}))
-        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "two bags")})
+        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "two bags", "False")})
 
     def test_edit_writes_only_the_named_book(self):
         response = self.post({"changes": [change(1, values(1), values(1, 0))]}, book="parents_finance")

@@ -1,5 +1,5 @@
 import {
-  applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, periodOptions, periodRange, totals, undoOf,
+  applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, periodOptions, periodRange, sliceByCapital, totals, undoOf,
 } from "./logic.js";
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
 import { drawTransactions, subcategoryGroups } from "./transactions.js";
@@ -11,7 +11,7 @@ const PIVOT_MONTHS = [
 ];
 
 export const state = {
-  book: null, rows: [], taxonomy: null, period: null, compare: "last_year", type: "all", filters: {},
+  book: null, allRows: [], rows: [], taxonomy: null, period: null, compare: "last_year", type: "all", capital: "non_capital", filters: {},
   pivotMonth: null, pivotYear: null,
 };
 
@@ -47,18 +47,23 @@ function fillPivotFilters(years) {
 }
 
 function drawSummary() {
-  const through = dataThrough(state.rows);
+  const through = dataThrough(state.allRows);
   const currentRange = periodRange(state.period, through);
   const compareRange = comparisonRange(state.period, state.compare, through);
   const current = totals(state.rows, currentRange);
   const compared = totals(state.rows, compareRange);
-  const compareCents = compared.count === 0 ? null : compared.total;
+  const hasComparison = filterRows(state.allRows, compareRange).length > 0;
+  const compareCents = hasComparison ? compared.total : null;
   const compareLabel = state.compare === "last_year" ? "in the same period last year" : "in the previous period";
   const compareDates = dateRangeText(compareRange);
+  const sliceTitles = { non_capital: "Non-capital spending", capital: "Capital spending", all: "Total spending" };
+  const sliceSpent = { non_capital: "non-capital spent", capital: "capital spent", all: "total spent" };
 
+  for (const button of $("capital").children) button.setAttribute("aria-pressed", button.value === state.capital);
   $("period").value = state.period;
   $("compare").value = state.compare;
   $("through").textContent = through;
+  $("total-title").textContent = sliceTitles[state.capital];
   $("total-period").textContent = dateRangeText(currentRange);
   $("total").textContent = formatCents(current.total);
   $("fixed").textContent = formatCents(current.fixed);
@@ -85,7 +90,7 @@ function drawSummary() {
     changeNode.textContent = `${direction} ${formatCents(Math.abs(difference.cents))}${detail ? ` (${detail})` : ""}`;
     changeNode.className = `change ${difference.cents > 0 ? "up" : "down"}`;
   }
-  $("total-compared").textContent = `vs ${formatCents(compareCents)} total spent ${compareLabel} (${compareDates})`;
+  $("total-compared").textContent = `vs ${formatCents(compareCents)} ${sliceSpent[state.capital]} ${compareLabel} (${compareDates})`;
 }
 
 function drawDashboard() {
@@ -144,7 +149,7 @@ function setExpanded(card, expanded) {
     button.setAttribute("aria-expanded", "true");
     button.setAttribute("aria-label", `Close ${cardTitle(card)}`);
     button.focus({ preventScroll: true });
-    if (state.rows.length > 0) drawRanking(state, showTransactions);
+    if (state.allRows.length > 0) drawRanking(state, showTransactions);
     return;
   }
   if (expandedCard === card) expandedCard = null;
@@ -158,18 +163,22 @@ function setExpanded(card, expanded) {
   button.textContent = "Expand";
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
-  if (state.rows.length > 0) drawRanking(state, showTransactions);
+  if (state.allRows.length > 0) drawRanking(state, showTransactions);
 }
 
 export function applyBook(book, payload) {
   if (book !== state.book) return;
+  if (payload.transactions.some((tx) => typeof tx.is_capital !== "boolean")) {
+    return showState("Server update needed. Reload shortly.", true);
+  }
   loaded = payload;
   const { transactions: _transactions, ...taxonomy } = payload;
-  state.rows = buildRows(payload);
+  state.allRows = buildRows(payload);
+  state.rows = sliceByCapital(state.allRows, state.capital);
   state.taxonomy = taxonomy;
-  if (state.rows.length === 0) return showState("No transactions");
+  if (state.allRows.length === 0) return showState("No transactions");
 
-  const options = periodOptions(state.rows);
+  const options = periodOptions(state.allRows);
   state.period ??= options.months[0];
   if (state.pivotMonth === null) state.pivotMonth = "";
   if (state.pivotYear === null) state.pivotYear = options.years[0] ?? "";
@@ -243,7 +252,7 @@ async function loadBook() {
   const { signal } = request;
   const book = BOOKS[location.hash] ?? "finance";
   // Ids mean something else in the other book, so no period or filter is carried over.
-  Object.assign(state, { book, rows: [], taxonomy: null, period: null, filters: {}, pivotMonth: null, pivotYear: null });
+  Object.assign(state, { book, allRows: [], rows: [], taxonomy: null, period: null, capital: "non_capital", filters: {}, pivotMonth: null, pivotYear: null });
   for (const link of $("books").children) {
     if (BOOKS[link.hash] === book) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -262,6 +271,13 @@ async function loadBook() {
   }
 }
 
+$("capital").addEventListener("click", (event) => {
+  if (!event.target.value || event.target.value === state.capital) return;
+  state.capital = event.target.value;
+  state.rows = sliceByCapital(state.allRows, state.capital);
+  drawDashboard();
+  setFilters({ ...state.filters });
+});
 $("period").addEventListener("change", (event) => {
   state.period = event.target.value;
   drawDashboard();
@@ -313,7 +329,7 @@ window.addEventListener("hashchange", (event) => {
   else loadBook();
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (state.rows.length > 0) drawDashboard();
+  if (state.allRows.length > 0) drawDashboard();
 });
 
 for (const card of document.querySelectorAll("main section.card")) {

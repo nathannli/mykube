@@ -26,7 +26,7 @@ QUERIES = {
         SELECT id, to_char(date, 'YYYY-MM-DD') AS date, merchant,
                (cost * 100)::bigint AS cost_cents,
                (adjusted_cost * 100)::bigint AS adjusted_cents,
-               subcategory_id, comments,
+               subcategory_id, comments, is_capital,
                (SELECT json_agg(json_build_object('cents', (amount * 100)::bigint, 'subcategory_id', p.subcategory_id)
                                 ORDER BY position)
                 FROM expense_splits p WHERE p.expense_id = expenses.id) AS splits
@@ -41,12 +41,14 @@ EDIT = """
     UPDATE expenses e
     SET subcategory_id = s.id, category_id = s.category_id,
         adjusted_cost = NULLIF(%(to_cents)s::numeric / 100, e.cost),
-        comments = %(to_comments)s
+        comments = %(to_comments)s,
+        is_capital = %(to_capital)s
     FROM subcategories s
     WHERE s.id = %(to_subcategory)s AND e.id = %(id)s
       AND e.subcategory_id = %(from_subcategory)s
       AND e.adjusted_cost IS NOT DISTINCT FROM %(from_cents)s::numeric / 100
       AND e.comments IS NOT DISTINCT FROM %(from_comments)s::text
+      AND e.is_capital = %(from_capital)s
 """
 
 SPLITS = "SELECT (amount * 100)::bigint, subcategory_id FROM expense_splits WHERE expense_id = %s ORDER BY position"
@@ -113,19 +115,25 @@ def parse_changes(body: object) -> list[dict[str, Any]]:
                 "from_cents": change["from"]["adjusted_cents"],
                 "from_comments": change["from"]["comments"],
                 "from_splits": _parse_splits(change["from"]["splits"]),
+                "from_capital": change["from"]["is_capital"],
                 "to_subcategory": change["to"]["subcategory_id"],
                 "to_cents": change["to"]["adjusted_cents"],
                 "to_comments": change["to"]["comments"],
                 "to_splits": _parse_splits(change["to"]["splits"]),
+                "to_capital": change["to"]["is_capital"],
             }
             for change in changes
         ]
     except (KeyError, TypeError):
-        raise BadChange("a change needs id, from and to, each with subcategory_id, adjusted_cents, comments and splits") from None
+        raise BadChange(
+            "a change needs id, from and to, each with subcategory_id, adjusted_cents, comments, splits and is_capital"
+        ) from None
     for change in parsed:
         # type() and not isinstance(), because True is an int.
         if any(type(change[key]) is not int for key in ("id", "from_subcategory", "to_subcategory")):
             raise BadChange("id and subcategory_id must be integers")
+        if any(type(change[key]) is not bool for key in ("from_capital", "to_capital")):
+            raise BadChange("is_capital must be a boolean")
         for cents in (change["from_cents"], change["to_cents"]):
             if cents is not None and (type(cents) is not int or abs(cents) > MAX_CENTS):
                 raise BadChange("adjusted_cents must be null or whole cents that fit the column")

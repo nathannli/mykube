@@ -56,6 +56,7 @@ export function buildRows(book) {
         year: tx.date.slice(0, 4),
         merchant: tx.merchant,
         comments: tx.comments,
+        isCapital: tx.is_capital,
         costCents: tx.cost_cents,
         adjustedCents: tx.adjusted_cents,
         cents: part.cents,
@@ -71,6 +72,12 @@ export function buildRows(book) {
       if (a.date === b.date) return b.id - a.id;
       return a.date < b.date ? 1 : -1;
     });
+}
+
+export function sliceByCapital(rows, capital) {
+  if (capital === "non_capital") return rows.filter((row) => !row.isCapital);
+  if (capital === "capital") return rows.filter((row) => row.isCapital);
+  return rows;
 }
 
 export function dataThrough(rows) {
@@ -134,11 +141,11 @@ export function change(cents, compareCents) {
 }
 
 // `id` and `name` are the row fields to group by.
-function rank(rows, range, compareRange, filters, id, name) {
+function rank(rows, range, compareRange, filters, id, name, allRows = rows) {
   const current = filterRows(rows, { ...range, ...filters });
   const compared = filterRows(rows, { ...compareRange, ...filters });
-  // Looks at every type: a period with only variable rows had 0 fixed spending, not unknown.
-  const hasComparison = filterRows(rows, compareRange).length > 0;
+  // Looks at every type and expense class: a period with data in allRows had 0 spending in an empty slice, not unknown.
+  const hasComparison = filterRows(allRows, compareRange).length > 0;
   const currentSums = sumBy(current, (row) => row[id]);
   const comparedSums = sumBy(compared, (row) => row[id]);
   const names = new Map([...current, ...compared].map((row) => [row[id], row[name]]));
@@ -151,34 +158,35 @@ function rank(rows, range, compareRange, filters, id, name) {
     .sort((a, b) => b.cents - a.cents || a[name].localeCompare(b[name]));
 }
 
-export function rankCategories(rows, range, compareRange, type) {
-  return rank(rows, range, compareRange, { type }, "categoryId", "category");
+export function rankCategories(rows, range, compareRange, type, allRows = rows) {
+  return rank(rows, range, compareRange, { type }, "categoryId", "category", allRows);
 }
 
-export function rankSubcategories(rows, range, compareRange, type, categoryId) {
-  return rank(rows, range, compareRange, { type, categoryId }, "subcategoryId", "subcategory");
+export function rankSubcategories(rows, range, compareRange, type, categoryId, allRows = rows) {
+  return rank(rows, range, compareRange, { type, categoryId }, "subcategoryId", "subcategory", allRows);
 }
 
-export function monthlyByYear(rows) {
+export function monthlyByYear(rows, allRows = rows) {
+  const sums = sumBy(rows, (row) => row.month);
   const years = {};
-  for (const [month, cents] of sumBy(rows, (row) => row.month)) {
+  for (const month of new Set(allRows.map((row) => row.month))) {
     const [year, number] = month.split("-");
     years[year] ??= Array(12).fill(null);
-    years[year][Number(number) - 1] = cents;
+    years[year][Number(number) - 1] = sums.get(month) ?? 0;
   }
   return years;
 }
 
-export function yearlyTotals(rows) {
-  return periodOptions(rows).years.reverse().map((year) => {
+export function yearlyTotals(rows, allRows = rows) {
+  return periodOptions(allRows).years.reverse().map((year) => {
     const { total, fixed, variable } = totals(rows, periodRange(year, null));
     return { year, total, fixed, variable };
   });
 }
 
-export function categoryTrend(rows, year) {
+export function categoryTrend(rows, year, allRows = rows) {
   const yearRows = rows.filter((row) => row.year === year);
-  const monthsWithRows = new Set(yearRows.map((row) => row.month));
+  const monthsWithRows = new Set(allRows.filter((row) => row.year === year).map((row) => row.month));
   const { columns, cell } = pivot(yearRows, null);
   return columns.map(({ categoryId, category }) => ({
     categoryId,
@@ -263,12 +271,14 @@ export function formatCents(cents) {
 export function changesFor(rows, { subcategoryId, ...values }) {
   return [...Map.groupBy(rows, (row) => row.id)].map(([id, [row, ...others]]) => {
     const from = {
-      subcategory_id: row.ownSubcategoryId, adjusted_cents: row.adjustedCents, comments: row.comments, splits: row.splits,
+      subcategory_id: row.ownSubcategoryId, adjusted_cents: row.adjustedCents, comments: row.comments,
+      splits: row.splits, is_capital: row.isCapital,
     };
     const to = { ...from };
     if (values.adjustedCents !== undefined) to.adjusted_cents = values.adjustedCents === row.costCents ? null : values.adjustedCents;
     if (values.comments !== undefined) to.comments = values.comments;
     if (values.splits !== undefined) to.splits = values.splits;
+    if (values.isCapital !== undefined) to.is_capital = values.isCapital;
     if (subcategoryId !== undefined && row.part === null) to.subcategory_id = subcategoryId;
     if (subcategoryId !== undefined && row.part !== null) {
       const chosen = new Set([row, ...others].map(({ part }) => part));
