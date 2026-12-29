@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: "24"
       - name: Run logic tests
-        run: node --test myfinanceweb/tests/
+        run: node --test myfinanceweb/tests/logic.test.mjs
 
   api:
     runs-on: ubuntu-latest

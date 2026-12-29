@@ -15,15 +15,15 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ## data
 
-- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null. `splits` is null, or the ordered parts of a split transaction as `{subcategory_id, cents}`.
-- `POST /api/books/<book>/edit`, where `<book>` is `finance` or `parents_finance`: body `{changes: [{id, from, to}]}`, with 1 to 500 changes and no repeated ID. `from` and `to` are each `{subcategory_id, adjusted_cents, comments, splits}`, where `comments` is null or at most 1000 characters, and `splits` is null or 2 to 20 parts in the shape above. Null in `to` removes the split. An `adjusted_cents` equal to the original amount is stored as null. All changes apply in one transaction, or none do. Returns `{updated}`, the number of changed rows. To undo, send the same request with `from` and `to` swapped.
+- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null. `splits` is null, or the ordered parts of a split transaction as `{subcategory_id, cents}`. `is_capital` is a boolean (default `false`).
+- `POST /api/books/<book>/edit`, where `<book>` is `finance` or `parents_finance`: body `{changes: [{id, from, to}]}`, with 1 to 500 changes and no repeated ID. `from` and `to` are each `{subcategory_id, adjusted_cents, comments, splits, is_capital}`, where `comments` is null or at most 1000 characters, `splits` is null or 2 to 20 parts in the shape above, and `is_capital` is a boolean. Null in `to` removes the split. An `adjusted_cents` equal to the original amount is stored as null. All changes apply in one transaction, or none do. Returns `{updated}`, the number of changed rows. To undo, send the same request with `from` and `to` swapped.
 - `GET /healthz`: checks that both databases answer. It does not read the tables, so it does not notice a missing table or grant.
 
 Errors of the edit request:
 
 | status | meaning |
 |---|---|
-| 400 | malformed body, repeated ID, unknown subcategory, an amount that is not whole cents or does not fit the column, a comment that is not text or is too long, or parts that are malformed, 0, or do not add up to the amount |
+| 400 | malformed body, repeated ID, unknown subcategory, an amount that is not whole cents or does not fit the column, a comment that is not text or is too long, non-boolean `is_capital`, or parts that are malformed, 0, or do not add up to the amount |
 | 403 | the request did not come from the app's own page |
 | 404 | unknown book |
 | 409 | a row is missing, or it or its parts no longer match `from`; nothing was changed |
@@ -33,7 +33,7 @@ The Kubernetes probes use `/`, never `/healthz`. `/healthz` can take 10 seconds 
 
 ### edit rules
 
-The transactions table edits the category, amount and comment of one transaction, or the category of several ticked rows. **Split** in the category menu divides one transaction over several categories; each part is then its own row. Undo reverses the last save, until the page is reloaded or the book is switched. These rules hold for every change to an amount:
+The transactions table edits the category, amount, comment and capital flag of one transaction, or the category or capital flag of several ticked rows. **Split** and **Mark capital** / **Mark non-capital** live in the category menu; each split part is its own row, while `is_capital` applies to the whole transaction (including all parts of a split). Refunds are separate transactions, so mark a refund of a capital purchase as capital too. Undo reverses the last save, until the page is reloaded or the book is switched. These rules hold for every change to an amount:
 
 - An edited amount goes to `expenses.adjusted_cost`.
 - `cost` is never overwritten. The statement loader uses it to recognize transactions that are already loaded.
@@ -46,13 +46,13 @@ These rules hold for a split:
 - The amount of a split transaction cannot be edited on the page. Remove the split first.
 - If the parts do not add up, for example after a change by hand in SQL, the page counts the transaction as not split and shows "split does not add up".
 
-`db/grants.sql` enforces this: `finance_web` can read, and can update only the category, subcategory, `adjusted_cost` and `comments` of a transaction. In `expense_splits` it can also insert and delete.
+`db/grants.sql` enforces this: `finance_web` can read, and can update only the category, subcategory, `adjusted_cost`, `comments` and `is_capital` of a transaction. In `expense_splits` it can also insert and delete.
 
 ## tests
 
 The API tests need a disposable Postgres and connect only to `127.0.0.1:5434`. From the repo root:
 
-    node --test myfinanceweb/tests/
+    node --test myfinanceweb/tests/logic.test.mjs
 
     docker run --rm -d --name myfinanceweb-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5434:5432 postgres:19
     until docker exec myfinanceweb-test pg_isready -q -h 127.0.0.1; do sleep 1; done
@@ -72,7 +72,7 @@ Without the secret or the image the pod cannot start, `deploy.sh` fails after wa
 
 ## database role
 
-Both databases need the column `expenses.adjusted_cost` and the table `expense_splits` first; they come from the `mypersonalfinance` repo. Then create the role and store both connection URLs in Bao, on the Mac. The password goes only through stdin, so it stays off the screen and out of process arguments and the shell and `psql` history:
+Both databases need the columns `expenses.adjusted_cost` and `expenses.is_capital` and the table `expense_splits` first; they come from the `mypersonalfinance` repo. Then create the role and store both connection URLs in Bao, on the Mac. The password goes only through stdin, so it stays off the screen and out of process arguments and the shell and `psql` history:
 
     db_password="$(openssl rand -hex 24)" &&
     printf "CREATE ROLE finance_web LOGIN PASSWORD '%s';\n" "$db_password" |
@@ -142,7 +142,7 @@ A running pod keeps the old values until `deploy.sh` restarts it.
 Build and push the Flask image when `app/server.py` or `app/requirements.txt` changes:
 
     cd myfinanceweb/app
-    ./dockerbuild.sh v5
+    ./dockerbuild.sh v6
 
 The tag must match `image` in `deployment.yaml`. The image must be pushed, and `rpi5` must have the updated files (commit and pull, or copy them), before you run on `rpi5` from the repo checkout:
 

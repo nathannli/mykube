@@ -661,6 +661,16 @@ table {
   margin-left: 6px;
 }
 
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 /* Editing */
 
 .editing {
@@ -707,7 +717,7 @@ table {
 
 /* The bar below must not cover a control that gets the focus. */
 .transactions button, .transactions input {
-  scroll-margin-bottom: 92px;
+  scroll-margin-bottom: 136px;
 }
 
 .editor {
@@ -839,8 +849,9 @@ table {
 .edit-group {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
 }
 
 .edit-bar .editor {

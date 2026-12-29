@@ -142,18 +142,18 @@ function drawLines(id, option, shown, onPoint) {
 }
 
 function drawMonthly(state, colors, onFilter) {
-  const byYear = monthlyByYear(state.rows);
-  const years = Object.keys(byYear).filter((year) => year >= FIRST_YEAR).sort().reverse();
+  const byYear = monthlyByYear(state.rows, state.allRows);
+  const years = Object.keys(monthlyByYear(state.allRows)).filter((year) => year >= FIRST_YEAR).sort().reverse();
   const description = "Monthly total, one line per year. The Total column of the month by category table has these numbers.";
   drawLines("monthly", {
     ...baseOption(colors, description, MONTHS),
-    series: years.map((year, index) => lineSeries(colors, year, year, byYear[year], index)),
+    series: years.map((year, index) => lineSeries(colors, year, year, byYear[year] ?? Array(12).fill(null), index)),
   }, Object.fromEntries(years.map((year, index) => [year, index < 3])),
   (year, index) => onFilter(periodRange(monthOf(year, index), null)));
 }
 
 function drawYearly(state, colors) {
-  const years = yearlyTotals(state.rows).filter(({ year }) => year >= FIRST_YEAR);
+  const years = yearlyTotals(state.rows, state.allRows).filter(({ year }) => year >= FIRST_YEAR);
   const description = `Yearly totals. ${years.map(({ year, total, fixed, variable }) =>
     `${year}: ${formatCents(total)}, fixed ${formatCents(fixed)}, variable ${formatCents(variable)}`).join(". ")}.`;
   const base = baseOption(colors, description, years.map(({ year }) => year));
@@ -187,7 +187,7 @@ function drawTrend(state, colors, onFilter) {
   drawLines("trend", {
     ...base,
     tooltip: { ...base.tooltip, order: "valueDesc" },
-    series: categoryTrend(state.rows, year).map(({ categoryId, category, values }) =>
+    series: categoryTrend(state.rows, year, state.allRows).map(({ categoryId, category, values }) =>
       lineSeries(colors, categoryId, category, values, place.get(categoryId))),
   }, {},
   (categoryId, index) => onFilter({ categoryId: Number(categoryId), ...periodRange(monthOf(year, index), null) }));
@@ -196,15 +196,15 @@ function drawTrend(state, colors, onFilter) {
 // HTML
 
 export function drawRanking(state, onFilter) {
-  const through = dataThrough(state.rows);
+  const through = dataThrough(state.allRows);
   const range = periodRange(state.period, through);
   const compareRange = comparisonRange(state.period, state.compare, through);
   // Only the full-screen card opens a category in place. In the small card a category lists its transactions.
   const expanded = $("ranking").closest(".is-expanded") !== null;
-  const ranked = rankCategories(state.rows, range, compareRange, state.type).map((item) => ({
+  const ranked = rankCategories(state.rows, range, compareRange, state.type, state.allRows).map((item) => ({
     ...item,
     subcategories: expanded && openRanked.has(item.categoryId)
-      ? rankSubcategories(state.rows, range, compareRange, state.type, item.categoryId) : [],
+      ? rankSubcategories(state.rows, range, compareRange, state.type, item.categoryId, state.allRows) : [],
   }));
   const shown = ranked.flatMap((item) => [item, ...item.subcategories]).map(({ cents }) => cents);
   const low = Math.min(0, ...shown);
@@ -244,12 +244,14 @@ export function drawRanking(state, onFilter) {
         ...subcategories.map((sub) =>
           el("li", {}, rankButton(sub.subcategory, sub, {}, () => listTransactions({ subcategoryId: sub.subcategoryId }))))));
   }));
-  if (ranked.length === 0) $("ranking").append(el("li", { class: "muted" }, `No ${state.type} expenses in this period.`));
+  const sliceName = state.capital === "capital" ? "capital " : state.capital === "non_capital" ? "non-capital " : "";
+  const typeName = state.type === "all" ? "" : `${state.type} `;
+  if (ranked.length === 0) $("ranking").append(el("li", { class: "muted" }, `No ${sliceName}${typeName}expenses in this period.`));
 }
 
 function drawPivot(state, onFilter) {
   const { months, columns, cell } = pivot(state.rows, null, { month: state.pivotMonth, year: state.pivotYear });
-  const byYear = monthlyByYear(state.rows);
+  const byYear = monthlyByYear(state.rows, state.allRows);
   const max = Math.max(1, ...months.flatMap((month) => columns.map(({ categoryId }) => cell(month, categoryId) ?? 0)));
 
   function amountCell(cents, label, className, filters) {

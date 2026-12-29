@@ -60,7 +60,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") document.querySelector(".editor .cancel")?.click();
 });
 
-function categoryEditor({ categories, subcategories }, onChoose, onSplit = null) {
+function categoryEditor({ categories, subcategories }, onChoose, { onSplit = null, capitalLabel = null, onCapital = null } = {}) {
   const names = new Map(categories.map((category) => [category.id, category.name]));
   const choices = subcategories
     .map((item) => ({ id: item.id, label: `${names.get(item.category_id)} / ${item.name}` }))
@@ -108,10 +108,13 @@ function categoryEditor({ categories, subcategories }, onChoose, onSplit = null)
   draw();
   const split = onSplit && el("button", { type: "button", class: "button" }, "Split");
   split?.addEventListener("click", onSplit);
+  const capital = onCapital && el("button", { type: "button", class: "button" }, capitalLabel);
+  capital?.addEventListener("click", onCapital);
   return el("div", { class: "editor" },
     input, list, none,
     el("button", { type: "button", class: "button cancel" }, "Close"),
-    split);
+    split,
+    capital);
 }
 
 function amountEditor(row, onAmount) {
@@ -231,8 +234,11 @@ function cellButton(id, label, content, createEditor) {
 }
 
 function drawSelection(shown) {
+  const chosen = shown.filter((row) => ticked.has(row.key));
   $("selection").hidden = ticked.size === 0;
   $("selection-count").textContent = `${ticked.size} selected`;
+  $("mark-capital").hidden = !chosen.some((row) => !row.isCapital);
+  $("mark-non-capital").hidden = !chosen.some((row) => row.isCapital);
   $("tick-all").checked = ticked.size > 0 && ticked.size === shown.length;
   $("tick-all").indeterminate = ticked.size > 0 && ticked.size < shown.length;
 }
@@ -251,15 +257,20 @@ export function drawTransactions(state, rows, save) {
   const shown = rows.slice(first, first + pageSize);
 
   const count = new Set(rows.map((row) => row.id)).size; // the parts of a split are one transaction
+  const emptyText = {
+    non_capital: "No non-capital transactions match these filters.",
+    capital: "No capital transactions match these filters.",
+    all: "No transactions match these filters.",
+  };
   $("transactions-count").textContent = rows.length === 0
-    ? "No transactions match these filters."
+    ? emptyText[state.capital]
     : `${count.toLocaleString("en-US")} ${count === 1 ? "transaction" : "transactions"}, total ${formatCents(totals(rows, {}).total)}`;
   $("transactions-table").hidden = rows.length === 0;
 
   const edit = (openerId, editedRows, values) => {
     const changes = changesFor(editedRows, values).filter(isChanged);
     if (changes.length > 0) return save(changes, openerId);
-    closeEditor();
+    closeEditor?.();
     $(openerId)?.focus();
   };
   const nameOf = (row) => `${row.date} ${row.merchant ?? ""}${row.part === null ? "" : `, part ${row.part + 1}`}`;
@@ -292,15 +303,18 @@ export function drawTransactions(state, rows, save) {
     const id = `edit-category-${row.key}`;
     const split = () => splitEditor(row, state.taxonomy, (splits) => edit(`edit-category-${row.id}`, [row], { splits }));
     return cellButton(id, `Edit category ${row.label}, ${nameOf(row)}`, [row.label],
-      () => categoryEditor(state.taxonomy, (choice) => edit(id, [row], { subcategoryId: choice.id }),
-        row.totalCents === 0 && row.splits === null ? null : () => openEditor($(id), split())));
+      () => categoryEditor(state.taxonomy, (choice) => edit(id, [row], { subcategoryId: choice.id }), {
+        onSplit: row.totalCents === 0 && row.splits === null ? null : () => openEditor($(id), split()),
+        capitalLabel: row.isCapital ? "Mark non-capital" : "Mark capital",
+        onCapital: () => edit(`edit-category-${row.id}`, [row], { isCapital: !row.isCapital }),
+      }));
   };
 
   $("transactions-rows").replaceChildren(...shown.map((row) =>
     el("tr", {},
       el("td", { class: "tick" }, tick(row)),
       el("td", { class: "date" }, row.date),
-      el("td", { class: "merchant" }, row.merchant, " ", commentCell(row)),
+      el("td", { class: "merchant" }, row.merchant, ...(row.isCapital ? [" ", el("span", { class: "badge" }, "Capital")] : []), " ", commentCell(row)),
       el("td", { class: "number amount" }, amountCell(row)),
       el("td", { class: "category" }, categoryCell(row)))));
 
@@ -316,6 +330,14 @@ export function drawTransactions(state, rows, save) {
     if (chosen.length > 1 && !confirm(`Change category of ${chosen.length} rows to ${choice.label}?`)) return;
     edit("change-category", chosen, { subcategoryId: choice.id });
   }));
+  const bulkCapital = (isCapital, openerId) => () => {
+    const chosen = shown.filter((row) => ticked.has(row.key) && row.isCapital !== isCapital);
+    const txCount = new Set(chosen.map((row) => row.id)).size;
+    if (txCount > 1 && !confirm(`Mark ${txCount} transactions as ${isCapital ? "capital" : "non-capital"}?`)) return;
+    edit(openerId, chosen, { isCapital });
+  };
+  $("mark-capital").onclick = bulkCapital(true, "mark-capital");
+  $("mark-non-capital").onclick = bulkCapital(false, "mark-non-capital");
 
   $("pager").hidden = lastPage === 0;
   $("page-text").textContent = `${first + 1} to ${first + shown.length} of ${rows.length.toLocaleString("en-US")}`;

@@ -31,6 +31,7 @@ CREATE TABLE expenses (
     cost numeric(10,2) NOT NULL,
     comments text,
     adjusted_cost numeric(10,2),
+    is_capital boolean NOT NULL DEFAULT false,
     CONSTRAINT expenses_pkey PRIMARY KEY (id),
     CONSTRAINT expenses_date_merchant_cost_key UNIQUE (date, merchant, cost),
     CONSTRAINT expenses_category_id_fkey FOREIGN KEY (category_id) REFERENCES categories (id),
