@@ -1,0 +1,55 @@
+name: Docker builds
+
+on:
+  push:
+    paths:
+      - "discord-bots/alert-bot/docker-app/**"
+      - "discord-bots/energy-bot/docker-app/**"
+      - "flask-servers/govee-flask-server/docker-app/**"
+      - "flask-servers/kasa-flask-server/docker-app/**"
+      - "myfinanceweb/app/**"
+      - "myhousescraperweb/app/**"
+      - ".github/workflows/docker-build.yml"
+  pull_request:
+    paths:
+      - "discord-bots/alert-bot/docker-app/**"
+      - "discord-bots/energy-bot/docker-app/**"
+      - "flask-servers/govee-flask-server/docker-app/**"
+      - "flask-servers/kasa-flask-server/docker-app/**"
+      - "myfinanceweb/app/**"
+      - "myhousescraperweb/app/**"
+      - ".github/workflows/docker-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: alert-bot
+            context: discord-bots/alert-bot/docker-app
+          - name: energy-bot
+            context: discord-bots/energy-bot/docker-app
+          - name: govee-flask-server
+            context: flask-servers/govee-flask-server/docker-app
+          - name: kasa-flask-server
+            context: flask-servers/kasa-flask-server/docker-app
+          - name: myfinanceweb
+            context: myfinanceweb/app
+          - name: myhousescraperweb
+            context: myhousescraperweb/app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build ${{ matrix.name }} image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
+          platforms: linux/amd64
+          push: false
