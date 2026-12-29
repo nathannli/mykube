@@ -23,9 +23,9 @@
   <main class="wrap" id="content" hidden>
     <section class="controls" aria-label="Period and comparison">
       <div class="segmented" id="capital" role="group" aria-label="Expense class">
-        <button type="button" value="non_capital" aria-pressed="true">Non-capital</button>
+        <button type="button" value="all" aria-pressed="true">All</button>
+        <button type="button" value="non_capital" aria-pressed="false">Non-capital</button>
         <button type="button" value="capital" aria-pressed="false">Capital</button>
-        <button type="button" value="all" aria-pressed="false">All</button>
       </div>
       <label class="field">
         <span>Period</span>
@@ -43,7 +43,7 @@
 
     <section class="summary" aria-label="Spending summary">
       <div class="card tile tile-total">
-        <h2 id="total-title">Non-capital spending</h2>
+        <h2 id="total-title">Total spending</h2>
         <p class="muted tile-period" id="total-period"></p>
         <p class="figure" id="total"></p>
         <p class="tile-change"><span class="change" id="total-change"></span> <span class="muted" id="total-compared"></span></p>
