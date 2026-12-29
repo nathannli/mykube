@@ -2,7 +2,7 @@ import {
   applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, periodOptions, periodRange, totals, undoOf,
 } from "./logic.js";
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
-import { drawTransactions } from "./transactions.js";
+import { drawTransactions, subcategoryGroups } from "./transactions.js";
 
 const BOOKS = { "#finance": "finance", "#parents": "parents_finance" };
 const PIVOT_MONTHS = [
@@ -33,15 +33,6 @@ function periodSelectOptions({ months, years }) {
   const group = (label, periods) =>
     el("optgroup", { label }, ...periods.map((period) => el("option", { value: period }, periodLabel(period))));
   return [group("Months", months), group("Years", years)];
-}
-
-function categorySelectOptions({ categories, subcategories }) {
-  const byName = (a, b) => a.name.localeCompare(b.name);
-  return categories.toSorted(byName).map((category) =>
-    el("optgroup", { label: category.name },
-      el("option", { value: `category-${category.id}` }, `${category.name} (all)`),
-      ...subcategories.filter((item) => item.category_id === category.id).toSorted(byName)
-        .map((item) => el("option", { value: `subcategory-${item.id}` }, `${category.name} / ${item.name}`))));
 }
 
 function fillPivotFilters(years) {
@@ -184,7 +175,8 @@ export function applyBook(book, payload) {
   if (state.pivotYear === null) state.pivotYear = options.years[0] ?? "";
   $("period").replaceChildren(...periodSelectOptions(options));
   $("filter-period").replaceChildren(el("option", { value: "" }, "All time"), ...periodSelectOptions(options));
-  $("filter-category").replaceChildren(el("option", { value: "" }, "All categories"), ...categorySelectOptions(taxonomy));
+  $("filter-category").replaceChildren(el("option", { value: "" }, "All categories"), ...subcategoryGroups(taxonomy, ({ id, name }) =>
+    el("option", { value: `category-${id}` }, `${name} (all)`)));
   fillPivotFilters(options.years);
   showState(null); // before drawing, because a hidden chart has no size
   drawDashboard();
@@ -238,7 +230,8 @@ async function save(changes, openerId) {
   }
   // Disabling a control drops its focus. Focus that moved somewhere else during the save stays there.
   if (document.activeElement === document.body || $("editing").contains(document.activeElement)) {
-    const target = status === 200 ? $(openerId) : focused;
+    // When a filter hides the first part of a split, the next part shown takes the focus.
+    const target = status === 200 ? $(openerId) ?? document.querySelector(`[id^="${openerId}-"]`) : focused;
     target?.focus({ preventScroll: true });
     if (document.activeElement !== target) $("transactions-title").focus({ preventScroll: true });
   }

@@ -751,6 +751,40 @@ table {
   display: none;
 }
 
+.editor.split {
+  width: 460px;
+}
+
+.editor.split > p, .parts, .split-actions {
+  width: 100%;
+}
+
+.parts {
+  display: grid;
+  gap: 8px;
+}
+
+.part {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.part select {
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.split-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .editor .error {
   width: 100%;
   color: var(--up);
@@ -836,7 +870,7 @@ table {
 
 @media (max-width: 600px) {
   /* Below 16px, iOS zooms the page when a field gets the focus. */
-  .field select, .field input, .editor input, .pivot-filter select {
+  .field select, .field input, .editor input, .part select, .pivot-filter select {
     font-size: 16px;
   }
 
@@ -948,9 +982,13 @@ table {
     margin-left: 0;
   }
 
-  .editor {
+  .editor, .editor.split {
     left: 0;
     width: auto;
+  }
+
+  .part {
+    grid-template-columns: 84px minmax(0, 1fr) auto;
   }
 
   .edit-bar .editor {

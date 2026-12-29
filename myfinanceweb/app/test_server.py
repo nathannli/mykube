@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -53,13 +54,13 @@ FINANCE = {
     ],
     "transactions": [
         {"id": 1, "date": "2026-12-01", "merchant": "Synthetic Bakery", "cost_cents": 1234,
-         "adjusted_cents": None, "subcategory_id": 1, "comments": None},
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None},
         {"id": 2, "date": "2026-12-02", "merchant": "Synthetic Refund", "cost_cents": -510,
-         "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back"},
+         "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back", "splits": None},
         {"id": 3, "date": "2026-12-03", "merchant": "Synthetic Castle", "cost_cents": 9999999999,
-         "adjusted_cents": 29, "subcategory_id": 2, "comments": None},
+         "adjusted_cents": 29, "subcategory_id": 2, "comments": None, "splits": None},
         {"id": 5, "date": "2024-01-01", "merchant": "Synthetic New Year Bakery", "cost_cents": 400,
-         "adjusted_cents": None, "subcategory_id": 1, "comments": None},
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None},
     ],
 }
 
@@ -200,9 +201,13 @@ def values(subcategory_id, adjusted_cents=None):
 
 
 def change(row_id, before, after):
-    # Both sides keep the row's comment from EditTest.setUp unless a test names another one.
-    comments = {"comments": "two bags" if row_id == 11 else None}
-    return {"id": row_id, "from": before and comments | before, "to": after and comments | after}
+    # Both sides keep the row's comment from EditTest.setUp and no split unless a test names others.
+    kept = {"comments": "two bags" if row_id == 11 else None, "splits": None}
+    return {"id": row_id, "from": before and kept | before, "to": after and kept | after}
+
+
+def split(*parts):
+    return {"splits": [{"cents": cents, "subcategory_id": subcategory_id} for cents, subcategory_id in parts]}
 
 
 class EditTest(ServerCase):
@@ -283,6 +288,96 @@ class EditTest(ServerCase):
                 self.edit({"id": row_id, "from": there["to"], "to": there["from"]})
                 self.assert_changed({})
 
+    def parts(self):
+        return self.admin.execute(
+            "SELECT expense_id, position, subcategory_id, amount::text FROM expense_splits ORDER BY 1, 2").fetchall()
+
+    def test_split_is_created_changed_and_removed_without_touching_the_expense(self):
+        first, second = split((3000, 1), (2000, 2), (-500, 1)), split((29, 2), (4471, 1))
+        for before, after, stored in (
+            ({}, first, [(11, 0, 1, "30.00"), (11, 1, 2, "20.00"), (11, 2, 1, "-5.00")]),
+            (first, second, [(11, 0, 2, "0.29"), (11, 1, 1, "44.71")]),
+            (second, first, [(11, 0, 1, "30.00"), (11, 1, 2, "20.00"), (11, 2, 1, "-5.00")]),
+            (first, {}, []),
+        ):
+            self.edit(change(11, values(1) | before, values(1) | after))
+            self.assertEqual(self.parts(), stored)
+            self.assert_changed({})
+            row = next(row for row in self.client.get("/api/books/finance").json["transactions"] if row["id"] == 11)
+            self.assertEqual(row["splits"], after.get("splits"))
+
+    def test_split_adds_up_to_the_amount_after_the_change(self):
+        parts = split((600, 1), (400, 2))
+        self.edit(change(13, values(2, 1000), values(2, 1000) | parts))  # adjusted amount, not cost
+        self.edit(change(11, values(1), values(1, 1000) | parts))  # adjusted in the same change
+        before = self.parts()
+        for name, body in {
+            "too little": change(12, values(1), values(1) | split((600, 1), (400, 2))),
+            "one cent off": change(12, values(1), values(1) | split((600, 1), (1401, 2))),
+            "amount of a split expense": change(13, values(2, 1000) | parts, values(2, 1100) | parts),
+            "unknown subcategory": change(12, values(1), values(1) | split((600, 1), (1400, 999))),
+        }.items():
+            with self.subTest(name):
+                good = change(11, values(1, 1000) | parts, values(1))
+                response = self.post({"changes": [good, body]})
+                self.assertEqual((response.status_code, self.parts()), (400, before))
+
+    def test_split_conflicts_change_nothing(self):
+        parts, other = split((3000, 1), (1500, 2)), split((1500, 2), (3000, 1))
+        self.edit(change(11, values(1), values(1) | parts))
+        before = self.parts()
+        for name, stale in {"not split": {}, "other order": other}.items():
+            for after in ({}, split((4000, 1), (500, 2)), stale):
+                with self.subTest(name, after=after):
+                    response = self.post({"changes": [change(11, values(1) | stale, values(1) | after)]})
+                    self.assertEqual((response.status_code, self.parts()), (409, before))
+
+    def test_only_one_of_two_splits_at_the_same_moment_is_saved(self):
+        # Both requests wait for the same row, so both have sent `from` before either one saves.
+        bodies = [split((3000, 1), (1500, 2)), split((2000, 1), (2500, 2))]
+        statuses = []
+
+        def send(after):
+            with server.app.test_client() as client:
+                body = {"changes": [change(11, values(1), values(1) | after)]}
+                statuses.append(client.post("/api/books/finance/edit", json=body,
+                                            headers={"Origin": "http://localhost"}).status_code)
+
+        with psycopg.connect(ADMIN_URL.format("finance")) as holder:
+            holder.execute("SELECT 1 FROM expenses WHERE id = 11 FOR UPDATE")
+            threads = [threading.Thread(target=send, args=(after,)) for after in bodies]
+            for thread in threads:
+                thread.start()
+            waiting = "SELECT count(*) FROM pg_stat_activity WHERE usename = 'finance_web' AND wait_event_type = 'Lock'"
+            deadline = time.monotonic() + 4
+            while self.admin.execute(waiting).fetchone()[0] < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(self.admin.execute(waiting).fetchone()[0], 2)
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(statuses), [200, 409])
+        self.assertEqual(len(self.parts()), 2)
+
+    def test_parts_that_do_not_add_up_can_be_kept_or_removed(self):
+        # After a change by hand in SQL.
+        self.edit(change(11, values(1), values(1) | split((3000, 1), (1500, 2))))
+        self.admin.execute("UPDATE expense_splits SET amount = 1 WHERE expense_id = 11 AND position = 0")
+        bad = split((100, 1), (1500, 2))
+        self.edit(change(11, values(1) | bad, values(2) | bad))
+        self.edit(change(11, values(2) | bad, values(1)))
+        self.assertEqual(self.parts(), [])
+        self.assert_changed({})
+
+    def test_a_used_subcategory_stays_and_parts_go_with_their_expense(self):
+        self.edit(change(11, values(1), values(1) | split((3000, 1), (1500, 2))))
+        self.admin.execute("DELETE FROM expenses WHERE id = 13")
+        self.admin.execute("UPDATE expenses SET subcategory_id = 1 WHERE subcategory_id = 2")
+        self.addCleanup(self.admin.execute, "UPDATE expenses SET subcategory_id = 2 WHERE id = 3")
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+            self.admin.execute("DELETE FROM subcategories WHERE id = 2")
+        self.admin.execute("DELETE FROM expenses WHERE id = 11")
+        self.assertEqual(self.parts(), [])
+
     def test_undo_restores_rows_with_different_values(self):
         changes = [change(11, values(1), values(2, 500)), change(13, values(2, 1000), values(1))]
         self.edit(*changes)
@@ -343,6 +438,17 @@ class EditTest(ServerCase):
             for comments in (5, True, ["x"], "x" * 1001, "a\0b"):
                 bodies[f"{side}.comments {str(comments)[:9]!r}"] = {
                     "changes": [good | {side: good[side] | {"comments": comments}}]}
+            good_part = {"cents": 2000, "subcategory_id": 1}
+            for name, splits in {
+                "text": "x", "object": {}, "empty": [], "one part": [good_part], "21 parts": [good_part] * 21,
+                "part is not an object": [good_part, 5], "no cents": [good_part, {"subcategory_id": 1}],
+                "no subcategory": [good_part, {"cents": 2500}],
+                **{f"cents {cents!r}": [good_part, good_part | {"cents": cents}]
+                   for cents in (0, 12.5, True, "5", None, 10000000000)},
+                **{f"subcategory {value!r}": [good_part, good_part | {"subcategory_id": value}]
+                   for value in (None, True, "1")},
+            }.items():
+                bodies[f"{side}.splits {name}"] = {"changes": [good | {side: good[side] | {"splits": splits}}]}
             for subcategory_id in (None, True, "1", 1.0):
                 bodies[f"{side}.subcategory_id {subcategory_id!r}"] = {"changes": [good | {side: good[side] | values(subcategory_id)}]}
         for row_id in (None, True, "11", 11.0, [11]):
@@ -420,6 +526,7 @@ class EditTest(ServerCase):
             " VALUES ('2026-12-06', 'Synthetic Kiosk', 1, 1, 1.00)",
             "DELETE FROM expenses WHERE id = 11",
             "UPDATE expenses SET cost = 0 WHERE id = 11",
+            "UPDATE expense_splits SET amount = 1",
             "INSERT INTO merchant_name_auto_match (merchant_name, merchant_category, merchant_subcategory)"
             " VALUES ('Synthetic Kiosk', 'Food', 'Snacks')",
         ):

@@ -25,16 +25,32 @@ function sumBy(rows, key) {
   return sums;
 }
 
+const sumCents = (parts) => parts.reduce((sum, { cents }) => sum + cents, 0);
+
 export function buildRows(book) {
   const types = byId(book.expense_types);
   const categories = byId(book.categories);
   const subcategories = byId(book.subcategories);
   return book.transactions
-    .map((tx) => {
-      const subcategory = subcategories.get(tx.subcategory_id);
+    .flatMap((tx) => {
+      const totalCents = tx.adjusted_cents ?? tx.cost_cents;
+      const badSplit = tx.splits !== null && sumCents(tx.splits) !== totalCents;
+      // Parts that do not add up would make every total wrong, so such a transaction counts as not split.
+      const isSplit = tx.splits !== null && !badSplit;
+      const parts = isSplit ? tx.splits : [{ cents: totalCents, subcategory_id: tx.subcategory_id }];
+      return parts.map((part, index) => ({ tx, totalCents, badSplit, part, index: isSplit ? index : null }));
+    })
+    .map(({ tx, totalCents, badSplit, part, index }) => {
+      const subcategory = subcategories.get(part.subcategory_id);
       const category = categories.get(subcategory.category_id);
       return {
         id: tx.id,
+        key: index ? `${tx.id}-${index}` : String(tx.id), // the first part keeps the key of the transaction
+        part: index,
+        splits: tx.splits,
+        badSplit,
+        totalCents,
+        ownSubcategoryId: tx.subcategory_id,
         date: tx.date,
         month: tx.date.slice(0, 7),
         year: tx.date.slice(0, 4),
@@ -42,7 +58,7 @@ export function buildRows(book) {
         comments: tx.comments,
         costCents: tx.cost_cents,
         adjustedCents: tx.adjusted_cents,
-        cents: tx.adjusted_cents ?? tx.cost_cents,
+        cents: part.cents,
         subcategoryId: subcategory.id,
         subcategory: subcategory.name,
         categoryId: category.id,
@@ -242,13 +258,40 @@ export function formatCents(cents) {
   return MONEY.format(cents / 100);
 }
 
-// One change for the edit API. A missing key keeps the row's value. The server stores the original amount as null.
-export function changeFor(row, { subcategoryId = row.subcategoryId, adjustedCents = row.adjustedCents, comments = row.comments }) {
-  return {
-    id: row.id,
-    from: { subcategory_id: row.subcategoryId, adjusted_cents: row.adjustedCents, comments: row.comments },
-    to: { subcategory_id: subcategoryId, adjusted_cents: adjustedCents === row.costCents ? null : adjustedCents, comments },
-  };
+// One change per transaction for the edit API, which refuses a repeated ID. A missing key keeps the current value.
+// The server stores the original amount as null. On a split transaction, a category goes to the parts in `rows`.
+export function changesFor(rows, { subcategoryId, ...values }) {
+  return [...Map.groupBy(rows, (row) => row.id)].map(([id, [row, ...others]]) => {
+    const from = {
+      subcategory_id: row.ownSubcategoryId, adjusted_cents: row.adjustedCents, comments: row.comments, splits: row.splits,
+    };
+    const to = { ...from };
+    if (values.adjustedCents !== undefined) to.adjusted_cents = values.adjustedCents === row.costCents ? null : values.adjustedCents;
+    if (values.comments !== undefined) to.comments = values.comments;
+    if (values.splits !== undefined) to.splits = values.splits;
+    if (subcategoryId !== undefined && row.part === null) to.subcategory_id = subcategoryId;
+    if (subcategoryId !== undefined && row.part !== null) {
+      const chosen = new Set([row, ...others].map(({ part }) => part));
+      to.splits = row.splits.map((part, index) => (chosen.has(index) ? { ...part, subcategory_id: subcategoryId } : part));
+    }
+    return { id, from, to };
+  });
+}
+
+export function isChanged({ from, to }) {
+  return JSON.stringify(from) !== JSON.stringify(to);
+}
+
+// `parts` come from the split editor, where `cents` and `subcategory_id` are null until they are valid.
+export function splitStatus(parts, totalCents) {
+  const left = totalCents - sumCents(parts);
+  let problem = "";
+  if (parts.length < 2) problem = "A split needs at least 2 parts.";
+  else if (parts.some(({ cents }) => cents === null)) problem = "Enter an amount like 45.00 for every part.";
+  else if (parts.some(({ cents }) => cents === 0)) problem = "No part can be 0.00.";
+  else if (parts.some((part) => part.subcategory_id === null)) problem = "Choose a category for every part.";
+  else if (left !== 0) problem = `The parts must add up to ${formatCents(totalCents)}.`;
+  return { left, problem };
 }
 
 export function undoOf(changes) {
