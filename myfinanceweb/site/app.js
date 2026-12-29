@@ -11,7 +11,7 @@ const PIVOT_MONTHS = [
 ];
 
 export const state = {
-  book: null, allRows: [], rows: [], taxonomy: null, period: null, compare: "last_year", type: "all", capital: "non_capital", filters: {},
+  book: null, allRows: [], rows: [], taxonomy: null, period: null, compare: "last_year", type: "all", capital: "all", filters: {},
   pivotMonth: null, pivotYear: null,
 };
 
@@ -252,7 +252,7 @@ async function loadBook() {
   const { signal } = request;
   const book = BOOKS[location.hash] ?? "finance";
   // Ids mean something else in the other book, so no period or filter is carried over.
-  Object.assign(state, { book, allRows: [], rows: [], taxonomy: null, period: null, capital: "non_capital", filters: {}, pivotMonth: null, pivotYear: null });
+  Object.assign(state, { book, allRows: [], rows: [], taxonomy: null, period: null, capital: "all", filters: {}, pivotMonth: null, pivotYear: null });
   for (const link of $("books").children) {
     if (BOOKS[link.hash] === book) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
