@@ -29,7 +29,7 @@ data:
         - Finance:
             - href: https://myfinance.internal/
         - Home Assistant:
-            - href: http://10.20.0.167:8123/
+            - href: https://myhomeassistant.internal/
         - Prometheus:
             - href: http://10.20.0.167:31090/
         - Grafana:
