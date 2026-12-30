@@ -6,7 +6,7 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ## layout
 
-- `site/`: page files. `logic.js` holds all calculations, `charts.js` the charts, `transactions.js` the table, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
+- `site/`: page files. `logic.js` holds all calculations, `charts.js` the charts, `contributions.js` the registered contributions tab, `transactions.js` the table, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
 - `app/`: Flask server (`server.py`), its tests, `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`. The image holds only the server and its requirements.
 - `db/grants.sql`: grants for the database role `finance_web`, used by the tests and on the live server.
 - `tests/`: tests for `logic.js`.
@@ -15,7 +15,7 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ## data
 
-- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null. `splits` is null, or the ordered parts of a split transaction as `{subcategory_id, cents}`. `is_capital` is a boolean (default `false`).
+- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions, contributions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null. `splits` is null, or the ordered parts of a split transaction as `{subcategory_id, cents}`. `is_capital` is a boolean (default `false`). `contributions` is `{rooms, entries}` when `contribution_room` and `registered_contributions` exist in that database (`finance`), or `null` otherwise (`parents_finance`). Amounts in `contributions` are whole cents (`room_cents`, `amount_cents`).
 - `POST /api/books/<book>/edit`, where `<book>` is `finance` or `parents_finance`: body `{changes: [{id, from, to}]}`, with 1 to 500 changes and no repeated ID. `from` and `to` are each `{subcategory_id, adjusted_cents, comments, splits, is_capital}`, where `comments` is null or at most 1000 characters, `splits` is null or 2 to 20 parts in the shape above, and `is_capital` is a boolean. Null in `to` removes the split. An `adjusted_cents` equal to the original amount is stored as null. All changes apply in one transaction, or none do. Returns `{updated}`, the number of changed rows. To undo, send the same request with `from` and `to` swapped.
 - `GET /healthz`: checks that both databases answer. It does not read the tables, so it does not notice a missing table or grant.
 
@@ -46,7 +46,7 @@ These rules hold for a split:
 - The amount of a split transaction cannot be edited on the page. Remove the split first.
 - If the parts do not add up, for example after a change by hand in SQL, the page counts the transaction as not split and shows "split does not add up".
 
-`db/grants.sql` enforces this: `finance_web` can read, and can update only the category, subcategory, `adjusted_cost`, `comments` and `is_capital` of a transaction. In `expense_splits` it can also insert and delete.
+`db/grants.sql` enforces this: `finance_web` can read, and can update only the category, subcategory, `adjusted_cost`, `comments` and `is_capital` of a transaction. In `expense_splits` it can also insert and delete. When `contribution_room` and `registered_contributions` exist in a database, `grants.sql` grants read-only `SELECT` on both.
 
 ## tests
 
@@ -142,7 +142,7 @@ A running pod keeps the old values until `deploy.sh` restarts it.
 Build and push the Flask image when `app/server.py` or `app/requirements.txt` changes:
 
     cd myfinanceweb/app
-    ./dockerbuild.sh v6
+    ./dockerbuild.sh v7
 
 The tag must match `image` in `deployment.yaml`. The image must be pushed, and `rpi5` must have the updated files (commit and pull, or copy them), before you run on `rpi5` from the repo checkout:
 

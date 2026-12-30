@@ -1,17 +1,18 @@
 import {
-  applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, periodOptions, periodRange, sliceByCapital, totals, undoOf,
+  applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, totals, undoOf,
 } from "./logic.js";
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
+import { drawContributions } from "./contributions.js";
 import { drawTransactions, subcategoryGroups } from "./transactions.js";
 
-const BOOKS = { "#finance": "finance", "#parents": "parents_finance" };
 const PIVOT_MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
 
 export const state = {
-  book: null, allRows: [], rows: [], taxonomy: null, period: null, compare: "last_year", type: "all", capital: "all", filters: {},
+  book: null, view: "expenses", allRows: [], rows: [], taxonomy: null, contributions: null, contribYear: null,
+  period: null, compare: "last_year", type: "all", capital: "all", filters: {},
   pivotMonth: null, pivotYear: null,
 };
 
@@ -98,6 +99,37 @@ function drawDashboard() {
   drawCharts(state, showTransactions);
 }
 
+function updateNav() {
+  const hasContributions = state.contributions !== null;
+  if (!hasContributions && state.view === "contributions") state.view = "expenses";
+  $("views").hidden = !hasContributions;
+  for (const link of $("views").children) {
+    link.href = routeHash(state.book, link.dataset.view);
+    if (link.dataset.view === state.view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  for (const link of $("books").children) {
+    if (link.dataset.book === state.book) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function renderActiveView() {
+  if (expandedCard) setExpanded(expandedCard, false);
+  updateNav();
+  const isContributions = state.view === "contributions";
+  if (!isContributions && state.allRows.length === 0) return showState("No transactions");
+  $("expenses-view").hidden = isContributions;
+  $("contributions-view").hidden = !isContributions;
+  showState(null); // before drawing, because a hidden chart has no size
+  if (isContributions) {
+    drawContributions(state);
+  } else {
+    drawDashboard();
+    drawFiltered();
+  }
+}
+
 function drawFiltered() {
   const { query, categoryId, subcategoryId, type, start, end } = state.filters;
   if ($("filter-query").value !== (query ?? "")) $("filter-query").value = query ?? "";
@@ -149,7 +181,7 @@ function setExpanded(card, expanded) {
     button.setAttribute("aria-expanded", "true");
     button.setAttribute("aria-label", `Close ${cardTitle(card)}`);
     button.focus({ preventScroll: true });
-    if (state.allRows.length > 0) drawRanking(state, showTransactions);
+    if (state.view === "expenses" && state.allRows.length > 0) drawRanking(state, showTransactions);
     return;
   }
   if (expandedCard === card) expandedCard = null;
@@ -163,7 +195,7 @@ function setExpanded(card, expanded) {
   button.textContent = "Expand";
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
-  if (state.allRows.length > 0) drawRanking(state, showTransactions);
+  if (state.view === "expenses" && state.allRows.length > 0) drawRanking(state, showTransactions);
 }
 
 export function applyBook(book, payload) {
@@ -172,24 +204,23 @@ export function applyBook(book, payload) {
     return showState("Server update needed. Reload shortly.", true);
   }
   loaded = payload;
-  const { transactions: _transactions, ...taxonomy } = payload;
+  const { transactions: _transactions, contributions = null, ...taxonomy } = payload;
   state.allRows = buildRows(payload);
   state.rows = sliceByCapital(state.allRows, state.capital);
   state.taxonomy = taxonomy;
-  if (state.allRows.length === 0) return showState("No transactions");
-
-  const options = periodOptions(state.allRows);
-  state.period ??= options.months[0];
-  if (state.pivotMonth === null) state.pivotMonth = "";
-  if (state.pivotYear === null) state.pivotYear = options.years[0] ?? "";
-  $("period").replaceChildren(...periodSelectOptions(options));
-  $("filter-period").replaceChildren(el("option", { value: "" }, "All time"), ...periodSelectOptions(options));
-  $("filter-category").replaceChildren(el("option", { value: "" }, "All categories"), ...subcategoryGroups(taxonomy, ({ id, name }) =>
-    el("option", { value: `category-${id}` }, `${name} (all)`)));
-  fillPivotFilters(options.years);
-  showState(null); // before drawing, because a hidden chart has no size
-  drawDashboard();
-  drawFiltered();
+  state.contributions = contributions;
+  if (state.allRows.length > 0) {
+    const options = periodOptions(state.allRows);
+    state.period ??= options.months[0];
+    if (state.pivotMonth === null) state.pivotMonth = "";
+    if (state.pivotYear === null) state.pivotYear = options.years[0] ?? "";
+    $("period").replaceChildren(...periodSelectOptions(options));
+    $("filter-period").replaceChildren(el("option", { value: "" }, "All time"), ...periodSelectOptions(options));
+    $("filter-category").replaceChildren(el("option", { value: "" }, "All categories"), ...subcategoryGroups(taxonomy, ({ id, name }) =>
+      el("option", { value: `category-${id}` }, `${name} (all)`)));
+    fillPivotFilters(options.years);
+  }
+  renderActiveView();
 }
 
 function showEditStatus(text, action = "", onAction = null) {
@@ -206,6 +237,7 @@ function showEditStatus(text, action = "", onAction = null) {
 function setSaving(saving) {
   $("editing").disabled = saving;
   $("books").inert = saving;
+  $("views").inert = saving;
 }
 
 // `openerId` is the control that gets the focus after the save.
@@ -250,13 +282,14 @@ async function loadBook() {
   request?.abort();
   request = new AbortController();
   const { signal } = request;
-  const book = BOOKS[location.hash] ?? "finance";
+  const { book, view } = parseRoute(location.hash);
+  loaded = null;
   // Ids mean something else in the other book, so no period or filter is carried over.
-  Object.assign(state, { book, allRows: [], rows: [], taxonomy: null, period: null, capital: "all", filters: {}, pivotMonth: null, pivotYear: null });
-  for (const link of $("books").children) {
-    if (BOOKS[link.hash] === book) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  }
+  Object.assign(state, {
+    book, view, allRows: [], rows: [], taxonomy: null, contributions: null, contribYear: null,
+    period: null, capital: "all", filters: {}, pivotMonth: null, pivotYear: null,
+  });
+  updateNav();
   lastUndo = null;
   showEditStatus("");
   showState("Loading…");
@@ -299,6 +332,10 @@ $("pivot-year").addEventListener("change", (event) => {
   state.pivotYear = event.target.value;
   drawDashboard();
 });
+$("contrib-year").addEventListener("change", (event) => {
+  state.contribYear = Number(event.target.value);
+  drawContributions(state);
+});
 
 $("filter-query").addEventListener("input", (event) => setFilters({ ...state.filters, query: event.target.value }));
 $("filter-category").addEventListener("change", (event) => {
@@ -325,27 +362,43 @@ $("edit-action").addEventListener("keydown", (event) => {
 $("retry").addEventListener("click", loadBook);
 window.addEventListener("hashchange", (event) => {
   // The back button still works during a save, and the book must not change under it.
-  if ($("editing").disabled) history.replaceState(null, "", event.oldURL);
-  else loadBook();
+  if ($("editing").disabled) {
+    history.replaceState(null, "", event.oldURL);
+    return;
+  }
+  const { book, view } = parseRoute(location.hash);
+  if (book === state.book && loaded !== null) {
+    state.view = view;
+    renderActiveView();
+  } else {
+    loadBook();
+  }
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (state.allRows.length > 0) drawDashboard();
+  if (state.view === "contributions" && state.contributions !== null) drawContributions(state);
+  else if (state.allRows.length > 0) drawDashboard();
 });
 
 for (const card of document.querySelectorAll("main section.card")) {
   const button = card.querySelector(".card-expand");
-  if (!button) continue;
-  button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    setExpanded(card, !card.classList.contains("is-expanded"));
-  });
-  card.addEventListener("click", (event) => {
-    if (expandedCard === card) return;
-    if (event.target.closest("button, a, input, select, textarea, label, .editor, .choices")) return;
-    setExpanded(card, true);
-  });
+  if (button) button.setAttribute("aria-label", `Expand ${cardTitle(card)}`);
 }
+
+$("content").addEventListener("click", (event) => {
+  const expandButton = event.target.closest(".card-expand");
+  if (expandButton) {
+    const card = expandButton.closest("section.card");
+    if (card) {
+      event.stopPropagation();
+      setExpanded(card, !card.classList.contains("is-expanded"));
+    }
+    return;
+  }
+  const card = event.target.closest("section.card");
+  if (!card || !card.querySelector(".card-expand") || expandedCard === card) return;
+  if (event.target.closest("button, a, input, select, textarea, label, .editor, .choices")) return;
+  setExpanded(card, true);
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || !expandedCard || document.querySelector(".editor")) return;

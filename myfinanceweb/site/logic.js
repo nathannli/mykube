@@ -312,3 +312,128 @@ export function applyToBook(book, changes) {
   const edits = new Map(changes.map(({ id, to }) => [id, to]));
   return { ...book, transactions: book.transactions.map((tx) => ({ ...tx, ...edits.get(tx.id) })) };
 }
+
+const BOOK_SLUGS = { finance: "finance", parents: "parents_finance" };
+const SLUG_OF_BOOK = { finance: "finance", parents_finance: "parents" };
+const PLAN_ORDER = { TFSA: 0, RRSP: 1 };
+
+const comparePlans = (a, b) => (PLAN_ORDER[a] ?? 99) - (PLAN_ORDER[b] ?? 99) || a.localeCompare(b);
+
+export function parseRoute(hash) {
+  const [slug, section] = (hash ?? "").replace(/^#/, "").split("/");
+  return {
+    book: BOOK_SLUGS[slug] ?? "finance",
+    view: section === "contributions" ? "contributions" : "expenses",
+  };
+}
+
+export function routeHash(book, view = "expenses") {
+  const slug = SLUG_OF_BOOK[book] ?? "finance";
+  return view === "contributions" ? `#${slug}/contributions` : `#${slug}`;
+}
+
+export function contributionYears(contributions) {
+  if (!contributions) return [];
+  const years = new Set([
+    ...(contributions.rooms ?? []).map((row) => row.tax_year),
+    ...(contributions.entries ?? []).map((row) => row.tax_year),
+  ]);
+  return [...years].sort((a, b) => b - a);
+}
+
+export function contributionThrough(contributions) {
+  let latest = null;
+  for (const row of contributions?.entries ?? []) {
+    if (latest === null || row.date > latest) latest = row.date;
+  }
+  return latest;
+}
+
+export function contributionPlans(contributions, taxYear) {
+  if (!contributions || taxYear === null || taxYear === undefined) return [];
+  const rooms = new Map(
+    (contributions.rooms ?? [])
+      .filter((row) => row.tax_year === taxYear)
+      .map((row) => [row.plan, row.room_cents]),
+  );
+  const yearEntries = (contributions.entries ?? []).filter((row) => row.tax_year === taxYear);
+  const plans = [...new Set([...rooms.keys(), ...yearEntries.map((row) => row.plan)])].sort(comparePlans);
+
+  return plans.map((plan) => {
+    const entries = yearEntries
+      .filter((row) => row.plan === plan)
+      .map((row) => ({
+        id: row.id,
+        date: row.date,
+        plan: row.plan,
+        account: row.account,
+        taxYear: row.tax_year,
+        amountCents: row.amount_cents,
+      }))
+      .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
+
+    const contributedCents = entries.reduce((sum, row) => sum + row.amountCents, 0);
+    const roomCents = rooms.has(plan) ? rooms.get(plan) : null;
+    const remainingCents = roomCents === null ? null : roomCents - contributedCents;
+    const percentUsed = roomCents !== null && roomCents > 0 ? (contributedCents * 100) / roomCents : null;
+
+    const byAccount = new Map();
+    for (const row of entries) {
+      const current = byAccount.get(row.account) ?? { account: row.account, amountCents: 0, count: 0 };
+      current.amountCents += row.amountCents;
+      current.count += 1;
+      byAccount.set(row.account, current);
+    }
+    const accounts = [...byAccount.values()].sort(
+      (a, b) => b.amountCents - a.amountCents || a.account.localeCompare(b.account),
+    );
+
+    return {
+      plan,
+      taxYear,
+      roomCents,
+      contributedCents,
+      remainingCents,
+      percentUsed,
+      over: remainingCents !== null && remainingCents < 0,
+      count: entries.length,
+      accounts,
+      entries,
+    };
+  });
+}
+
+export function contributionTotals(plans) {
+  const contributedCents = plans.reduce((sum, plan) => sum + plan.contributedCents, 0);
+  const count = plans.reduce((sum, plan) => sum + plan.count, 0);
+  const missingRoomPlans = plans.filter((plan) => plan.roomCents === null).map((plan) => plan.plan);
+  const allHaveRoom = plans.length > 0 && missingRoomPlans.length === 0;
+  const roomCents = allHaveRoom ? plans.reduce((sum, plan) => sum + plan.roomCents, 0) : null;
+  const remainingCents = allHaveRoom ? plans.reduce((sum, plan) => sum + plan.remainingCents, 0) : null;
+  return { contributedCents, roomCents, remainingCents, count, missingRoomPlans };
+}
+
+export function monthlyContributions(contributions, taxYear) {
+  if (!contributions || taxYear === null || taxYear === undefined) return { months: [], series: [], totals: [] };
+  const yearEntries = (contributions.entries ?? []).filter((row) => row.tax_year === taxYear);
+  const monthSet = new Set(Array.from({ length: 12 }, (_, index) => `${taxYear}-${pad(index + 1)}`));
+  for (const row of yearEntries) monthSet.add(row.date.slice(0, 7));
+  const months = [...monthSet].sort();
+
+  const plans = [...new Set([
+    ...(contributions.rooms ?? []).filter((row) => row.tax_year === taxYear).map((row) => row.plan),
+    ...yearEntries.map((row) => row.plan),
+  ])].sort(comparePlans);
+
+  const sums = new Map();
+  for (const row of yearEntries) {
+    const key = `${row.plan}/${row.date.slice(0, 7)}`;
+    sums.set(key, (sums.get(key) ?? 0) + row.amount_cents);
+  }
+  const series = plans.map((plan) => ({
+    plan,
+    values: months.map((month) => sums.get(`${plan}/${month}`) ?? 0),
+  }));
+  const totals = months.map((_, index) => series.reduce((sum, item) => sum + item.values[index], 0));
+  return { months, series, totals };
+}

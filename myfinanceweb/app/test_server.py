@@ -34,6 +34,11 @@ FIXTURES = {
                (3, '2026-12-03', 'Synthetic Castle', 2, 2, 99999999.99, 0.29, NULL),
                (4, '2023-12-31', 'Synthetic Old Bakery', 1, 1, 5.00, NULL, NULL),
                (5, '2024-01-01', 'Synthetic New Year Bakery', 1, 1, 4.00, NULL, NULL);
+        INSERT INTO contribution_room (plan, tax_year, room)
+        VALUES ('RRSP', 2026, 60755.00), ('TFSA', 2026, 10685.77);
+        INSERT INTO registered_contributions (id, date, plan, account, tax_year, amount, seq)
+        VALUES (1, '2026-04-07', 'RRSP', 'SYNTH-RRSP', 2026, 1656.26, 1),
+               (2, '2026-12-14', 'TFSA', 'SYNTH-TFSA', 2026, 1124.33, 1);
     """,
     "parents_finance": """
         INSERT INTO expense_type (id, type) VALUES (1, 'variable');
@@ -62,6 +67,16 @@ FINANCE = {
         {"id": 5, "date": "2024-01-01", "merchant": "Synthetic New Year Bakery", "cost_cents": 400,
          "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False},
     ],
+    "contributions": {
+        "rooms": [
+            {"plan": "RRSP", "tax_year": 2026, "room_cents": 6075500},
+            {"plan": "TFSA", "tax_year": 2026, "room_cents": 1068577},
+        ],
+        "entries": [
+            {"id": 2, "date": "2026-12-14", "plan": "TFSA", "account": "SYNTH-TFSA", "tax_year": 2026, "amount_cents": 112433},
+            {"id": 1, "date": "2026-04-07", "plan": "RRSP", "account": "SYNTH-RRSP", "tax_year": 2026, "amount_cents": 165626},
+        ],
+    },
 }
 
 
@@ -76,6 +91,8 @@ def setUpModule():
     for book, rows in FIXTURES.items():
         with psycopg.connect(ADMIN_URL.format(book)) as conn:
             conn.execute((HERE / "test_schema.sql").read_text())
+            if book == "finance":
+                conn.execute((HERE / "test_contributions_schema.sql").read_text())
             conn.execute((HERE / "../db/grants.sql").read_text())
             conn.execute(rows)
 
@@ -113,6 +130,7 @@ class ServerTest(ServerCase):
         self.assertEqual(response.json["categories"], [{"id": 1, "name": "Garden"}])
         self.assertEqual([row["merchant"] for row in response.json["transactions"]],
                          ["Synthetic Nursery", "Synthetic Old Nursery"])
+        self.assertIsNone(response.json["contributions"])
 
     def test_finance_returns_only_2024_onwards(self):
         response = self.client.get("/api/books/finance")
@@ -543,6 +561,9 @@ class EditTest(ServerCase):
             "UPDATE expense_splits SET amount = 1",
             "INSERT INTO merchant_name_auto_match (merchant_name, merchant_category, merchant_subcategory)"
             " VALUES ('Synthetic Kiosk', 'Food', 'Snacks')",
+            "UPDATE contribution_room SET room = 0 WHERE plan = 'TFSA'",
+            "INSERT INTO registered_contributions (date, plan, account, tax_year, amount)"
+            " VALUES ('2026-12-20', 'TFSA', 'SYNTH-TFSA', 2026, 10.00)",
         ):
             with self.subTest(statement), psycopg.connect(WEB_URL.format("finance")) as conn:
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege):

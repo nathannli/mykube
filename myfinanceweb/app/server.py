@@ -36,6 +36,25 @@ QUERIES = {
     """,
 }
 
+CONTRIBUTION_QUERIES = {
+    "rooms": """
+        SELECT plan, tax_year, (room * 100)::bigint AS room_cents
+        FROM contribution_room
+        ORDER BY tax_year DESC, plan
+    """,
+    "entries": """
+        SELECT id, to_char(date, 'YYYY-MM-DD') AS date, plan, account, tax_year,
+               (amount * 100)::bigint AS amount_cents
+        FROM registered_contributions
+        ORDER BY date DESC, id DESC
+    """,
+}
+
+HAS_CONTRIBUTIONS = """
+    SELECT to_regclass('public.contribution_room') IS NOT NULL
+       AND to_regclass('public.registered_contributions') IS NOT NULL AS ok
+"""
+
 # Updates no row when the row is missing or no longer matches the `from` values.
 EDIT = """
     UPDATE expenses e
@@ -76,14 +95,21 @@ def _database_url(book: str) -> str:
     return url
 
 
-def load_book(book: str) -> dict[str, list[dict[str, Any]]]:
+def load_book(book: str) -> dict[str, Any]:
     with psycopg.connect(_database_url(book), connect_timeout=5, row_factory=dict_row) as conn:
         # One snapshot, so no transaction can name a subcategory that an earlier query did not see.
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-        return {
+        data: dict[str, Any] = {
             key: conn.execute(query, {"since": SINCE.get(book)} if key == "transactions" else None).fetchall()
             for key, query in QUERIES.items()
         }
+        has_contributions = conn.execute(HAS_CONTRIBUTIONS).fetchone()["ok"]
+        data["contributions"] = (
+            {key: conn.execute(query).fetchall() for key, query in CONTRIBUTION_QUERIES.items()}
+            if has_contributions
+            else None
+        )
+        return data
 
 
 def _parse_splits(splits: object) -> list[tuple[int, int]]:

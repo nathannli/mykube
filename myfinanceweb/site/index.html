@@ -9,10 +9,16 @@
 <body>
   <header class="wrap page-header">
     <h1>My finance</h1>
-    <nav class="segmented" id="books" aria-label="Book">
-      <a href="#finance">Nathan</a>
-      <a href="#parents">Parents</a>
-    </nav>
+    <div class="header-nav">
+      <nav class="segmented" id="views" aria-label="Section" hidden>
+        <a href="#finance" data-view="expenses">Expenses</a>
+        <a href="#finance/contributions" data-view="contributions">Contributions</a>
+      </nav>
+      <nav class="segmented" id="books" aria-label="Book">
+        <a href="#finance" data-book="finance">Nathan</a>
+        <a href="#parents" data-book="parents_finance">Parents</a>
+      </nav>
+    </div>
   </header>
 
   <div class="wrap state" id="state" role="status">
@@ -21,6 +27,7 @@
   </div>
 
   <main class="wrap" id="content" hidden>
+    <div class="view" id="expenses-view">
     <section class="controls" aria-label="Period and comparison">
       <div class="segmented" id="capital" role="group" aria-label="Expense class">
         <button type="button" value="all" aria-pressed="true">All</button>
@@ -209,6 +216,55 @@
         <button type="button" class="button" id="page-older">Older</button>
       </div>
     </section>
+    </div>
+
+    <div class="view" id="contributions-view" hidden>
+      <section class="controls" id="contrib-controls" aria-label="Contribution tax year">
+        <label class="field">
+          <span>Tax year</span>
+          <select id="contrib-year" autocomplete="off"></select>
+        </label>
+        <p class="muted" id="contrib-through-wrap">Latest deposit <span id="contrib-through"></span></p>
+      </section>
+
+      <div class="state contrib-empty" id="contrib-empty" hidden>
+        <p>No contributions yet.</p>
+      </div>
+
+      <div class="view" id="contrib-body">
+        <section class="summary" aria-label="Contributions summary">
+          <div class="card tile tile-total">
+            <h2>Total contributed</h2>
+            <p class="figure" id="contrib-total"></p>
+            <p class="muted tile-note" id="contrib-total-note"></p>
+          </div>
+          <div class="card tile">
+            <h2>Total room</h2>
+            <p class="figure" id="contrib-room"></p>
+            <p class="muted tile-note" id="contrib-room-note"></p>
+          </div>
+          <div class="card tile">
+            <h2>Total remaining</h2>
+            <p class="figure" id="contrib-remaining"></p>
+            <p class="muted tile-note" id="contrib-remaining-note"></p>
+          </div>
+        </section>
+
+        <div class="pair" id="contrib-plans"></div>
+
+        <section class="card" id="contrib-monthly-card" aria-labelledby="contrib-monthly-title">
+          <div class="card-head">
+            <div>
+              <h2 id="contrib-monthly-title">Monthly contributions</h2>
+              <p class="muted">Deposits by month and plan for the selected tax year.</p>
+            </div>
+            <button type="button" class="button card-expand" aria-expanded="false">Expand</button>
+          </div>
+          <p class="muted contrib-chart-empty" id="contrib-monthly-empty" hidden>No deposits recorded for this tax year.</p>
+          <div class="chart" id="contrib-monthly-chart"></div>
+        </section>
+      </div>
+    </div>
   </main>
 
   <script src="vendor/echarts.min.js"></script>
