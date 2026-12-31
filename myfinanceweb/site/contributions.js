@@ -267,33 +267,7 @@ export function drawContributions(state) {
   $("contrib-total-note").textContent = allYears
     ? `${depositCountText(summary.count)}${depositTaxYears > 0 ? ` across ${depositTaxYears} ${depositTaxYears === 1 ? "tax year" : "tax years"}` : ""}`
     : `${depositCountText(summary.count)} in ${taxYear}`;
-  $("contrib-summary").classList.toggle("all-years", allYears);
   $("contrib-all-years-hint").hidden = !allYears;
-  $("contrib-room-tile").hidden = allYears;
-  $("contrib-remaining-tile").hidden = allYears;
-
-  if (!allYears) {
-    $("contrib-room").textContent = summary.roomCents === null ? "–" : formatCents(summary.roomCents);
-    $("contrib-room-note").textContent = summary.missingRoomPlans.length > 0
-      ? `Room not set for ${summary.missingRoomPlans.join(", ")}`
-      : `CRA room for ${taxYear}`;
-
-    const remainingNode = $("contrib-remaining");
-    if (summary.remainingCents === null) {
-      remainingNode.textContent = "–";
-      remainingNode.className = "figure";
-      $("contrib-remaining-note").textContent = "Needs room for every plan";
-    } else if (summary.remainingCents < 0) {
-      remainingNode.textContent = formatCents(-summary.remainingCents);
-      remainingNode.className = "figure over";
-      $("contrib-remaining-note").textContent = "Over combined room";
-    } else {
-      remainingNode.textContent = formatCents(summary.remainingCents);
-      remainingNode.className = "figure";
-      $("contrib-remaining-note").textContent = "Left to contribute";
-    }
-  }
-
   $("contrib-monthly-title").textContent = allYears ? "Contributions by tax year" : "Monthly contributions";
   $("contrib-monthly-note").textContent = allYears
     ? "Deposits by tax year and plan for all loaded years."
