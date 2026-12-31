@@ -568,7 +568,6 @@ body.has-expanded-card {
 .plan-history {
   display: grid;
   gap: 8px;
-  margin-top: auto;
   padding-top: 4px;
 }
 
