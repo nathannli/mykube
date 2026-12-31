@@ -245,7 +245,7 @@ export function drawContributions(state) {
   }
 
   if (state.contribYear !== CONTRIBUTION_ALL_YEARS && !years.includes(state.contribYear)) {
-    state.contribYear = CONTRIBUTION_ALL_YEARS;
+    state.contribYear = years[0];
   }
   const taxYear = state.contribYear;
   const allYears = taxYear === CONTRIBUTION_ALL_YEARS;
@@ -268,6 +268,7 @@ export function drawContributions(state) {
     ? `${depositCountText(summary.count)}${depositTaxYears > 0 ? ` across ${depositTaxYears} ${depositTaxYears === 1 ? "tax year" : "tax years"}` : ""}`
     : `${depositCountText(summary.count)} in ${taxYear}`;
   $("contrib-summary").classList.toggle("all-years", allYears);
+  $("contrib-all-years-hint").hidden = !allYears;
   $("contrib-room-tile").hidden = allYears;
   $("contrib-remaining-tile").hidden = allYears;
 

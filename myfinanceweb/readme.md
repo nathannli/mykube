@@ -21,7 +21,7 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ### contributions
 
-The Contributions tab reads `registered_contributions` and `contribution_room`. Deposits are grouped by `tax_year`, not calendar year, so RRSP deposits made in the first 60 days of a year count for the previous tax year. **All years** is the default view: each plan card totals all loaded tax years and breaks that total down by tax year. Contribution room and remaining room are annual, so those figures and the monthly chart appear only when a single tax year is selected; in All years the chart shows contributions by tax year instead. Deposits show `account_name` when it is set, otherwise the `account` ID.
+The Contributions tab reads `registered_contributions` and `contribution_room`. Deposits are grouped by `tax_year`, not calendar year, so RRSP deposits made in the first 60 days of a year count for the previous tax year. The newest tax year is selected by default, so room and remaining are visible immediately. Choosing **All years** totals each plan across all loaded tax years and breaks that total down by tax year. Contribution room and remaining room are annual, so those figures and the monthly chart appear only when a single tax year is selected; in All years the chart shows contributions by tax year instead. Deposits show `account_name` when it is set, otherwise the `account` ID.
 
 Errors of the edit request:
 
