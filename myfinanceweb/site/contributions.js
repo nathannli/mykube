@@ -9,7 +9,7 @@ const PERCENT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const PLAN_COLOR_INDEX = { TFSA: 2, RRSP: 0 };
 
 const $ = (id) => document.getElementById(id);
-const openPlans = new Set();
+const collapsedPlans = new Set();
 let drawnBook = null;
 
 function planColor(colors, plan, index) {
@@ -31,7 +31,7 @@ function drawPlanCard(planData, index, colors, allYears) {
   const {
     plan, roomCents, contributedCents, remainingCents, percentUsed, over, count, accounts, entries, years,
   } = planData;
-  const open = openPlans.has(plan);
+  const open = !collapsedPlans.has(plan);
   const titleId = `contrib-plan-title-${plan.toLowerCase()}`;
 
   let badgeText;
@@ -138,9 +138,9 @@ function drawPlanCard(planData, index, colors, allYears) {
       "aria-expanded": String(open),
     }, `${open ? "Hide" : "Show"} ${depositCountText(entries.length)}`);
     toggle.addEventListener("click", () => {
-      const nextOpen = !openPlans.has(plan);
-      if (nextOpen) openPlans.add(plan);
-      else openPlans.delete(plan);
+      const nextOpen = collapsedPlans.has(plan);
+      if (nextOpen) collapsedPlans.delete(plan);
+      else collapsedPlans.add(plan);
       toggle.setAttribute("aria-expanded", String(nextOpen));
       toggle.textContent = `${nextOpen ? "Hide" : "Show"} ${depositCountText(entries.length)}`;
       tableWrap.hidden = !nextOpen;
@@ -228,7 +228,7 @@ function drawContributionChart(contributions, taxYear, colors) {
 
 export function drawContributions(state) {
   if (state.book !== drawnBook) {
-    openPlans.clear();
+    collapsedPlans.clear();
     echarts.getInstanceByDom($("contrib-monthly-chart"))?.dispose();
     drawnBook = state.book;
   }
