@@ -4,6 +4,8 @@ import {
   buildRows, sliceByCapital, dataThrough, dateRangeText, periodOptions, periodRange, comparisonRange, totals, change,
   rankCategories, rankSubcategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
   parseCents, formatCents, changesFor, isChanged, splitStatus, undoOf, applyToBook,
+  parseRoute, routeHash, contributionYears, contributionThrough, contributionPlans, contributionTotals, monthlyContributions,
+  allContributionPlans, yearlyContributions,
 } from "../site/logic.js";
 
 // Category and subcategory ids overlap on purpose, as they do in the database.
@@ -513,4 +515,212 @@ test("changesFor: isCapital changes whole transaction including all split parts,
   const after = applyToBook(before, mark);
   assert.deepEqual(buildRows(after).filter((r) => r.id === 2).map((r) => r.isCapital), [true, true, true]);
   assert.deepEqual(applyToBook(after, undoOf(mark)), before);
+});
+
+test("parseRoute and routeHash: maps book and view hashes cleanly", () => {
+  for (const [hash, expected] of [
+    ["", { book: "finance", view: "expenses" }],
+    ["#finance", { book: "finance", view: "expenses" }],
+    ["#finance/expenses", { book: "finance", view: "expenses" }],
+    ["#finance/contributions", { book: "finance", view: "contributions" }],
+    ["#parents", { book: "parents_finance", view: "expenses" }],
+    ["#parents/contributions", { book: "parents_finance", view: "contributions" }],
+    ["#unknown/foo", { book: "finance", view: "expenses" }],
+  ]) assert.deepEqual(parseRoute(hash), expected);
+
+  assert.equal(routeHash("finance", "expenses"), "#finance");
+  assert.equal(routeHash("finance", "contributions"), "#finance/contributions");
+  assert.equal(routeHash("parents_finance", "expenses"), "#parents");
+  assert.equal(routeHash("parents_finance", "contributions"), "#parents/contributions");
+});
+
+const SAMPLE_CONTRIBUTIONS = {
+  rooms: [
+    { plan: "RRSP", tax_year: 2026, room_cents: 6075500 },
+    { plan: "TFSA", tax_year: 2026, room_cents: 1068577 },
+    { plan: "TFSA", tax_year: 2025, room_cents: 700000 },
+  ],
+  entries: [
+    { id: 3, date: "2026-11-27", plan: "TFSA", account: "ACC-A", account_name: "Managed TFSA", tax_year: 2026, amount_cents: 150000 },
+    { id: 4, date: "2026-11-27", plan: "TFSA", account: "ACC-B", account_name: null, tax_year: 2026, amount_cents: 50000 },
+    { id: 2, date: "2026-10-14", plan: "TFSA", account: "ACC-A", account_name: null, tax_year: 2026, amount_cents: 125000 },
+    { id: 1, date: "2026-04-07", plan: "RRSP", account: "ACC-R", account_name: "Summit portfolio", tax_year: 2026, amount_cents: 165626 },
+    { id: 5, date: "2027-02-15", plan: "RRSP", account: "ACC-R", account_name: "Summit portfolio", tax_year: 2026, amount_cents: 100000 },
+  ],
+};
+
+test("contributionYears and contributionThrough: unions rooms and entries, newest first", () => {
+  assert.deepEqual(contributionYears(null), []);
+  assert.equal(contributionThrough(null), null);
+  assert.deepEqual(contributionYears(SAMPLE_CONTRIBUTIONS), [2026, 2025]);
+  assert.equal(contributionThrough(SAMPLE_CONTRIBUTIONS), "2027-02-15");
+  assert.deepEqual(contributionYears({ rooms: [], entries: [{ tax_year: 2027, date: "2027-01-05" }] }), [2027]);
+});
+
+test("contributionPlans: orders TFSA before RRSP, computes remaining, percent, accounts, and sorted entries", () => {
+  const plans = contributionPlans(SAMPLE_CONTRIBUTIONS, 2026);
+  assert.deepEqual(plans.map((p) => p.plan), ["TFSA", "RRSP"]);
+
+  const [tfsa, rrsp] = plans;
+  assert.equal(tfsa.roomCents, 1068577);
+  assert.equal(tfsa.contributedCents, 325000);
+  assert.equal(tfsa.remainingCents, 743577);
+  assert.equal(tfsa.over, false);
+  assert.equal(tfsa.count, 3);
+  assert.deepEqual(tfsa.entries.map((e) => e.id), [4, 3, 2]);
+  assert.deepEqual(tfsa.accounts, [
+    { account: "Managed TFSA", accountName: "Managed TFSA", amountCents: 275000, count: 2 },
+    { account: "ACC-B", accountName: "ACC-B", amountCents: 50000, count: 1 },
+  ]);
+  assert.deepEqual(tfsa.entries.map((e) => e.accountName), ["ACC-B", "Managed TFSA", "Managed TFSA"]);
+
+  assert.equal(rrsp.contributedCents, 265626);
+  assert.equal(rrsp.remainingCents, 5809874);
+  assert.deepEqual(rrsp.entries.map((e) => e.id), [5, 1]);
+
+  assert.deepEqual(contributionTotals(plans), {
+    contributedCents: 590626,
+    roomCents: 7144077,
+    remainingCents: 6553451,
+    count: 5,
+    missingRoomPlans: [],
+  });
+});
+
+test("contributionPlans: handles missing room, zero deposits, and over-contribution", () => {
+  const data = {
+    rooms: [
+      { plan: "TFSA", tax_year: 2026, room_cents: 100000 },
+      { plan: "FHSA", tax_year: 2026, room_cents: 800000 },
+    ],
+    entries: [
+      { id: 1, date: "2026-03-01", plan: "TFSA", account: "A", tax_year: 2026, amount_cents: 125000 },
+      { id: 2, date: "2026-03-02", plan: "RRSP", account: "B", tax_year: 2026, amount_cents: 50000 },
+    ],
+  };
+  const plans = contributionPlans(data, 2026);
+  assert.deepEqual(plans.map((p) => p.plan), ["TFSA", "RRSP", "FHSA"]);
+  const [tfsa, rrsp, fhsa] = plans;
+  assert.deepEqual([tfsa.remainingCents, tfsa.over, tfsa.percentUsed], [-25000, true, 125]);
+  assert.deepEqual([rrsp.roomCents, rrsp.remainingCents, rrsp.over, rrsp.percentUsed], [null, null, false, null]);
+  assert.deepEqual([fhsa.contributedCents, fhsa.remainingCents, fhsa.over, fhsa.percentUsed, fhsa.count], [0, 800000, false, 0, 0]);
+  assert.deepEqual(contributionTotals(plans), {
+    contributedCents: 175000,
+    roomCents: null,
+    remainingCents: null,
+    count: 2,
+    missingRoomPlans: ["RRSP"],
+  });
+});
+
+test("monthlyContributions: keeps 12 months plus RRSP first-60-days months in next calendar year", () => {
+  const monthly = monthlyContributions(SAMPLE_CONTRIBUTIONS, 2026);
+  assert.equal(monthly.months.length, 13);
+  assert.equal(monthly.months[0], "2026-01");
+  assert.equal(monthly.months[11], "2026-12");
+  assert.equal(monthly.months[12], "2027-02");
+  assert.deepEqual(monthly.series.map((s) => s.plan), ["TFSA", "RRSP"]);
+  // Nov 2026 (index 10): 150000 + 50000 TFSA
+  assert.equal(monthly.series[0].values[10], 200000);
+  // Apr 2026 (index 3): 165626 RRSP
+  assert.equal(monthly.series[1].values[3], 165626);
+  // Feb 2027 (index 12): 100000 RRSP (first 60 days for 2026 tax year)
+  assert.equal(monthly.series[1].values[12], 100000);
+  assert.equal(monthly.totals[10], 200000);
+  assert.equal(monthly.totals[12], 100000);
+});
+
+const MULTI_YEAR_CONTRIBUTIONS = {
+  rooms: [
+    { plan: "RRSP", tax_year: 2026, room_cents: 6075500 },
+    { plan: "TFSA", tax_year: 2026, room_cents: 1068577 },
+    { plan: "TFSA", tax_year: 2025, room_cents: 700000 },
+  ],
+  entries: [
+    { id: 1, date: "2025-02-10", plan: "RRSP", account: "ACC-R", account_name: null, tax_year: 2024, amount_cents: 50000 },
+    { id: 2, date: "2025-06-01", plan: "TFSA", account: "ACC-A", account_name: "Managed TFSA", tax_year: 2025, amount_cents: 200000 },
+    { id: 3, date: "2026-03-01", plan: "TFSA", account: "ACC-A", account_name: null, tax_year: 2026, amount_cents: 150000 },
+    { id: 4, date: "2026-04-01", plan: "RRSP", account: "ACC-R", account_name: "Summit portfolio", tax_year: 2026, amount_cents: 100000 },
+    { id: 5, date: "2027-02-20", plan: "RRSP", account: "ACC-R", account_name: "Summit portfolio", tax_year: 2026, amount_cents: 25000 },
+  ],
+};
+
+test("allContributionPlans: totals each plan across all years and breaks it down by tax year", () => {
+  assert.deepEqual(allContributionPlans(null), []);
+  const plans = allContributionPlans(MULTI_YEAR_CONTRIBUTIONS);
+  assert.deepEqual(plans.map((p) => p.plan), ["TFSA", "RRSP"]);
+  const [tfsa, rrsp] = plans;
+
+  assert.equal(tfsa.contributedCents, 350000);
+  assert.equal(tfsa.count, 2);
+  assert.equal(tfsa.roomCents, null);
+  assert.equal(tfsa.remainingCents, null);
+  assert.deepEqual(tfsa.years, [
+    { taxYear: 2026, amountCents: 150000, count: 1 },
+    { taxYear: 2025, amountCents: 200000, count: 1 },
+  ]);
+  assert.deepEqual(tfsa.entries.map((e) => e.id), [3, 2]);
+  assert.deepEqual(tfsa.accounts, [{ account: "Managed TFSA", accountName: "Managed TFSA", amountCents: 350000, count: 2 }]);
+  assert.deepEqual(tfsa.entries.map((e) => e.accountName), ["Managed TFSA", "Managed TFSA"]);
+
+  // The 2027-02-20 RRSP deposit counts for tax year 2026, not calendar year 2027.
+  assert.equal(rrsp.contributedCents, 175000);
+  assert.equal(rrsp.count, 3);
+  assert.deepEqual(rrsp.years, [
+    { taxYear: 2026, amountCents: 125000, count: 2 },
+    { taxYear: 2024, amountCents: 50000, count: 1 },
+  ]);
+  assert.deepEqual(rrsp.entries.map((e) => e.id), [5, 4, 1]);
+  assert.deepEqual(rrsp.accounts, [{ account: "Summit portfolio", accountName: "Summit portfolio", amountCents: 175000, count: 3 }]);
+  assert.deepEqual(rrsp.entries.map((e) => e.accountName), ["Summit portfolio", "Summit portfolio", "Summit portfolio"]);
+
+  assert.deepEqual(contributionTotals(plans), {
+    contributedCents: 525000,
+    roomCents: null,
+    remainingCents: null,
+    count: 5,
+    missingRoomPlans: ["TFSA", "RRSP"],
+  });
+});
+
+test("allContributionPlans: a plan with room but no deposits has no year rows", () => {
+  const data = {
+    rooms: [
+      { plan: "TFSA", tax_year: 2026, room_cents: 100000 },
+      { plan: "FHSA", tax_year: 2026, room_cents: 800000 },
+    ],
+    entries: [],
+  };
+  const plans = allContributionPlans(data);
+  assert.deepEqual(plans.map((p) => p.plan), ["TFSA", "FHSA"]);
+  assert.deepEqual([plans[0].contributedCents, plans[0].count, plans[0].years, plans[0].entries], [0, 0, [], []]);
+  assert.equal(contributionTotals(plans).contributedCents, 0);
+});
+
+test("yearlyContributions: stacks per-plan totals for every tax year with deposits, oldest first", () => {
+  assert.deepEqual(yearlyContributions(null), { years: [], series: [], totals: [] });
+  const yearly = yearlyContributions(MULTI_YEAR_CONTRIBUTIONS);
+  assert.deepEqual(yearly.years, [2024, 2025, 2026]);
+  assert.deepEqual(yearly.series.map((s) => s.plan), ["TFSA", "RRSP"]);
+  assert.deepEqual(yearly.series[0].values, [0, 200000, 150000]);
+  assert.deepEqual(yearly.series[1].values, [50000, 0, 125000]);
+  assert.deepEqual(yearly.totals, [50000, 200000, 275000]);
+  assert.equal(yearly.totals.reduce((sum, cents) => sum + cents, 0), 525000);
+});
+
+test("contributionPlans and allContributionPlans: one display name merges distinct accounts", () => {
+  const data = {
+    rooms: [{ plan: "TFSA", tax_year: 2026, room_cents: 1068577 }],
+    entries: [
+      { id: 1, date: "2026-04-14", plan: "TFSA", account: "OLD-1", account_name: "TFSA", tax_year: 2026, amount_cents: 50000 },
+      { id: 2, date: "2026-09-28", plan: "TFSA", account: "OLD-2", account_name: "TFSA", tax_year: 2026, amount_cents: 700000 },
+      { id: 3, date: "2025-06-01", plan: "TFSA", account: "OLD-3", account_name: "TFSA", tax_year: 2025, amount_cents: 100000 },
+    ],
+  };
+  const [tfsa] = contributionPlans(data, 2026);
+  assert.deepEqual(tfsa.accounts, [{ account: "TFSA", accountName: "TFSA", amountCents: 750000, count: 2 }]);
+  assert.deepEqual(tfsa.entries.map((e) => e.accountName), ["TFSA", "TFSA"]);
+  const [allTfsa] = allContributionPlans(data);
+  assert.deepEqual(allTfsa.accounts, [{ account: "TFSA", accountName: "TFSA", amountCents: 850000, count: 3 }]);
+  assert.deepEqual(allTfsa.entries.map((e) => e.id), [2, 1, 3]);
 });

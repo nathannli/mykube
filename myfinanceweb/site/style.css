@@ -207,10 +207,18 @@ button {
 
 .page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   padding: 24px 0 16px;
+}
+
+.header-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 .state {
@@ -222,10 +230,13 @@ button {
   font-size: 17px;
 }
 
-main {
+main, .view {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+main {
   padding-bottom: 48px;
 }
 
@@ -351,6 +362,10 @@ body.has-expanded-card {
   gap: 16px;
 }
 
+.summary.all-years {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .tile h2 {
   color: var(--muted);
   font-size: 14px;
@@ -399,8 +414,201 @@ body.has-expanded-card {
 }
 
 /* This chart has its legend inside. */
-#yearly-chart {
+#yearly-chart, #contrib-monthly-chart {
   height: 318px;
+}
+
+.card.is-expanded #contrib-monthly-chart {
+  height: auto;
+  min-height: 240px;
+}
+
+/* Contributions */
+
+.contrib-empty {
+  padding: 48px 0;
+}
+
+.contrib-chart-empty {
+  margin-top: 12px;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plan-card .figure {
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.figure.over {
+  color: var(--up);
+}
+
+.plan-badge {
+  padding: 4px 10px;
+  background: var(--surface-2);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plan-badge.over {
+  color: var(--up);
+}
+
+.plan-track {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 999px;
+}
+
+.plan-bar {
+  display: block;
+  height: 100%;
+  background: var(--series-1);
+  border-radius: 999px;
+}
+
+.plan-bar.over {
+  background: var(--up);
+}
+
+.plan-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.plan-stats > div {
+  display: grid;
+  gap: 2px;
+}
+
+.plan-stats dt {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-stats dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.plan-accounts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.plan-accounts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-account-name {
+  overflow-wrap: anywhere;
+}
+
+.plan-years-wrap {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.plan-breakdown-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-years {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.plan-years li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-years .year,
+.deposits .year {
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-years .year {
+  font-weight: 600;
+}
+
+.plan-history {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.plan-toggle {
+  justify-self: start;
+  height: 36px;
+  font-size: 13px;
+}
+
+.plan-empty {
+  margin-top: auto;
+}
+
+.deposits {
+  width: 100%;
+}
+
+.deposits th, .deposits td {
+  padding: 7px 12px 7px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.deposits th:last-child, .deposits td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+.deposits th {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.deposits .date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.deposits .account {
+  overflow-wrap: anywhere;
 }
 
 .chart-tall {
@@ -917,6 +1125,14 @@ table {
 
   .figure {
     font-size: 22px;
+  }
+
+  .plan-card .figure {
+    font-size: 26px;
+  }
+
+  .plan-stats dd {
+    font-size: 14px;
   }
 
   .tile-total .figure {

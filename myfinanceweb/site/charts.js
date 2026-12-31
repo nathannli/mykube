@@ -4,7 +4,7 @@ import {
 
 const echarts = globalThis.echarts;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HUES = 8;
 const CLICK_RADIUS = 20;
 // For the monthly and yearly totals. The API already drops older finance rows; the parents book keeps them for the other cards.
@@ -13,7 +13,7 @@ const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFra
 const PERCENT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
 
 const $ = (id) => document.getElementById(id);
-const compact = (cents) => COMPACT.format(cents / 100);
+export const compact = (cents) => COMPACT.format(cents / 100);
 const money = (cents) => (typeof cents === "number" ? formatCents(cents) : "–");
 const monthOf = (year, index) => `${year}-${String(index + 1).padStart(2, "0")}`;
 
@@ -52,14 +52,14 @@ const resizer = new ResizeObserver((entries) => {
   for (const { target } of entries) if (target.clientWidth > 0) echarts.getInstanceByDom(target).resize();
 });
 
-function chartIn(id) {
+export function chartIn(id) {
   const existing = echarts.getInstanceByDom($(id));
   if (existing) return existing;
   resizer.observe($(id));
   return echarts.init($(id));
 }
 
-function theme() {
+export function theme() {
   const style = getComputedStyle(document.documentElement);
   const color = (name) => style.getPropertyValue(`--${name}`).trim();
   return {
@@ -68,7 +68,7 @@ function theme() {
   };
 }
 
-function baseOption(colors, description, categories) {
+export function baseOption(colors, description, categories) {
   const text = { color: colors.muted, fontSize: 12 };
   return {
     animation: false,
