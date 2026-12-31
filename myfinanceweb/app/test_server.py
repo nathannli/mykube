@@ -36,9 +36,9 @@ FIXTURES = {
                (5, '2024-01-01', 'Synthetic New Year Bakery', 1, 1, 4.00, NULL, NULL);
         INSERT INTO contribution_room (plan, tax_year, room)
         VALUES ('RRSP', 2026, 60755.00), ('TFSA', 2026, 10685.77);
-        INSERT INTO registered_contributions (id, date, plan, account, tax_year, amount, seq)
-        VALUES (1, '2026-04-07', 'RRSP', 'SYNTH-RRSP', 2026, 1656.26, 1),
-               (2, '2026-12-14', 'TFSA', 'SYNTH-TFSA', 2026, 1124.33, 1);
+        INSERT INTO registered_contributions (id, date, plan, account, account_name, tax_year, amount, seq)
+        VALUES (1, '2026-04-07', 'RRSP', 'SYNTH-RRSP', 'Synthetic RRSP', 2026, 1656.26, 1),
+               (2, '2026-12-14', 'TFSA', 'SYNTH-TFSA', NULL, 2026, 1124.33, 1);
     """,
     "parents_finance": """
         INSERT INTO expense_type (id, type) VALUES (1, 'variable');
@@ -73,8 +73,10 @@ FINANCE = {
             {"plan": "TFSA", "tax_year": 2026, "room_cents": 1068577},
         ],
         "entries": [
-            {"id": 2, "date": "2026-12-14", "plan": "TFSA", "account": "SYNTH-TFSA", "tax_year": 2026, "amount_cents": 112433},
-            {"id": 1, "date": "2026-04-07", "plan": "RRSP", "account": "SYNTH-RRSP", "tax_year": 2026, "amount_cents": 165626},
+            {"id": 2, "date": "2026-12-14", "plan": "TFSA", "account": "SYNTH-TFSA", "account_name": None,
+             "tax_year": 2026, "amount_cents": 112433},
+            {"id": 1, "date": "2026-04-07", "plan": "RRSP", "account": "SYNTH-RRSP", "account_name": "Synthetic RRSP",
+             "tax_year": 2026, "amount_cents": 165626},
         ],
     },
 }

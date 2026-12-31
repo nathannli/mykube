@@ -367,6 +367,7 @@ export function contributionPlans(contributions, taxYear) {
         date: row.date,
         plan: row.plan,
         account: row.account,
+        accountName: row.account_name || row.account,
         taxYear: row.tax_year,
         amountCents: row.amount_cents,
       }))
@@ -379,13 +380,18 @@ export function contributionPlans(contributions, taxYear) {
 
     const byAccount = new Map();
     for (const row of entries) {
-      const current = byAccount.get(row.account) ?? { account: row.account, amountCents: 0, count: 0 };
+      const current = byAccount.get(row.account) ?? {
+        account: row.account, accountName: row.accountName, amountCents: 0, count: 0,
+      };
+      if (current.accountName === current.account && row.accountName !== row.account) {
+        current.accountName = row.accountName;
+      }
       current.amountCents += row.amountCents;
       current.count += 1;
       byAccount.set(row.account, current);
     }
     const accounts = [...byAccount.values()].sort(
-      (a, b) => b.amountCents - a.amountCents || a.account.localeCompare(b.account),
+      (a, b) => b.amountCents - a.amountCents || a.accountName.localeCompare(b.accountName),
     );
 
     return {

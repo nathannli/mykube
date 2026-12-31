@@ -43,7 +43,7 @@ CONTRIBUTION_QUERIES = {
         ORDER BY tax_year DESC, plan
     """,
     "entries": """
-        SELECT id, to_char(date, 'YYYY-MM-DD') AS date, plan, account, tax_year,
+        SELECT id, to_char(date, 'YYYY-MM-DD') AS date, plan, account, account_name, tax_year,
                (amount * 100)::bigint AS amount_cents
         FROM registered_contributions
         ORDER BY date DESC, id DESC

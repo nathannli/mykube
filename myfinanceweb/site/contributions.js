@@ -79,9 +79,9 @@ function drawPlanCard(planData, index, colors, state) {
     el("div", {}, el("dt", { class: "muted" }, "Deposits"), el("dd", { class: "number" }, String(count))));
 
   const accountSummary = accounts.length === 0 ? null : el("ul", { class: "plan-accounts", "aria-label": `${plan} accounts` },
-    ...accounts.map(({ account, amountCents, count: accountCount }) =>
+    ...accounts.map(({ account, accountName, amountCents, count: accountCount }) =>
       el("li", {},
-        el("span", { class: "plan-account-id" }, account),
+        el("span", accountName !== account ? { class: "plan-account-name", title: account } : { class: "plan-account-name" }, accountName),
         el("span", { class: "number" }, `${formatCents(amountCents)} (${accountCount})`))));
 
   let history = el("p", { class: "muted plan-empty" }, "No deposits in this tax year.");
@@ -96,7 +96,7 @@ function drawPlanCard(planData, index, colors, state) {
         el("tbody", {}, ...entries.map((entry) =>
           el("tr", {},
             el("td", { class: "date" }, entry.date),
-            el("td", { class: "account" }, entry.account),
+            el("td", entry.accountName !== entry.account ? { class: "account", title: entry.account } : { class: "account" }, entry.accountName),
             el("td", { class: "number" }, formatCents(entry.amountCents)))))));
     tableWrap.hidden = !open;
 

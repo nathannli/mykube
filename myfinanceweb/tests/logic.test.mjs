@@ -540,11 +540,11 @@ const SAMPLE_CONTRIBUTIONS = {
     { plan: "TFSA", tax_year: 2025, room_cents: 700000 },
   ],
   entries: [
-    { id: 3, date: "2026-11-27", plan: "TFSA", account: "ACC-A", tax_year: 2026, amount_cents: 150000 },
-    { id: 4, date: "2026-11-27", plan: "TFSA", account: "ACC-B", tax_year: 2026, amount_cents: 50000 },
-    { id: 2, date: "2026-10-14", plan: "TFSA", account: "ACC-A", tax_year: 2026, amount_cents: 125000 },
-    { id: 1, date: "2026-04-07", plan: "RRSP", account: "ACC-R", tax_year: 2026, amount_cents: 165626 },
-    { id: 5, date: "2027-02-15", plan: "RRSP", account: "ACC-R", tax_year: 2026, amount_cents: 100000 },
+    { id: 3, date: "2026-11-27", plan: "TFSA", account: "ACC-A", account_name: "Managed TFSA", tax_year: 2026, amount_cents: 150000 },
+    { id: 4, date: "2026-11-27", plan: "TFSA", account: "ACC-B", account_name: null, tax_year: 2026, amount_cents: 50000 },
+    { id: 2, date: "2026-10-14", plan: "TFSA", account: "ACC-A", account_name: null, tax_year: 2026, amount_cents: 125000 },
+    { id: 1, date: "2026-04-07", plan: "RRSP", account: "ACC-R", account_name: "Summit portfolio", tax_year: 2026, amount_cents: 165626 },
+    { id: 5, date: "2027-02-15", plan: "RRSP", account: "ACC-R", account_name: "Summit portfolio", tax_year: 2026, amount_cents: 100000 },
   ],
 };
 
@@ -568,9 +568,10 @@ test("contributionPlans: orders TFSA before RRSP, computes remaining, percent, a
   assert.equal(tfsa.count, 3);
   assert.deepEqual(tfsa.entries.map((e) => e.id), [4, 3, 2]);
   assert.deepEqual(tfsa.accounts, [
-    { account: "ACC-A", amountCents: 275000, count: 2 },
-    { account: "ACC-B", amountCents: 50000, count: 1 },
+    { account: "ACC-A", accountName: "Managed TFSA", amountCents: 275000, count: 2 },
+    { account: "ACC-B", accountName: "ACC-B", amountCents: 50000, count: 1 },
   ]);
+  assert.deepEqual(tfsa.entries.map((e) => e.accountName), ["ACC-B", "Managed TFSA", "ACC-A"]);
 
   assert.equal(rrsp.contributedCents, 265626);
   assert.equal(rrsp.remainingCents, 5809874);

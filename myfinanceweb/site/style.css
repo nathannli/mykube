@@ -521,9 +521,8 @@ body.has-expanded-card {
   gap: 12px;
 }
 
-.plan-account-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+.plan-account-name {
+  overflow-wrap: anywhere;
 }
 
 .plan-history {
@@ -569,8 +568,7 @@ body.has-expanded-card {
 }
 
 .deposits .account {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .chart-tall {
