@@ -6,7 +6,7 @@ import {
 
 const echarts = globalThis.echarts;
 const PERCENT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
-const PLAN_COLOR_INDEX = { TFSA: 2, RRSP: 0 };
+const PLAN_COLOR_INDEX = { TFSA: 2, RRSP: 0, FHSA: 1 };
 
 const $ = (id) => document.getElementById(id);
 const collapsedPlans = new Set();
@@ -275,6 +275,12 @@ export function drawContributions(state) {
   $("contrib-monthly-empty").textContent = allYears ? "No deposits recorded." : "No deposits recorded for this tax year.";
 
   const colors = theme();
+  if (!plans.some(({ plan }) => plan === "FHSA")) {
+    plans.push({
+      plan: "FHSA", roomCents: null, remainingCents: null, percentUsed: null, over: false,
+      contributedCents: 0, count: 0, accounts: [], entries: [], years: [],
+    });
+  }
   $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, allYears)));
   drawContributionChart(contributions, taxYear, colors);
 }

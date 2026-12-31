@@ -356,6 +356,10 @@ body.has-expanded-card {
   gap: 16px;
 }
 
+#contrib-plans {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+}
+
 .summary {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr;
