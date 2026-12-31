@@ -232,18 +232,18 @@
       </div>
 
       <div class="view" id="contrib-body">
-        <section class="summary" aria-label="Contributions summary">
+        <section class="summary" id="contrib-summary" aria-label="Contributions summary">
           <div class="card tile tile-total">
             <h2>Total contributed</h2>
             <p class="figure" id="contrib-total"></p>
             <p class="muted tile-note" id="contrib-total-note"></p>
           </div>
-          <div class="card tile">
+          <div class="card tile" id="contrib-room-tile">
             <h2>Total room</h2>
             <p class="figure" id="contrib-room"></p>
             <p class="muted tile-note" id="contrib-room-note"></p>
           </div>
-          <div class="card tile">
+          <div class="card tile" id="contrib-remaining-tile">
             <h2>Total remaining</h2>
             <p class="figure" id="contrib-remaining"></p>
             <p class="muted tile-note" id="contrib-remaining-note"></p>
@@ -256,7 +256,7 @@
           <div class="card-head">
             <div>
               <h2 id="contrib-monthly-title">Monthly contributions</h2>
-              <p class="muted">Deposits by month and plan for the selected tax year.</p>
+              <p class="muted" id="contrib-monthly-note">Deposits by month and plan for the selected tax year.</p>
             </div>
             <button type="button" class="button card-expand" aria-expanded="false">Expand</button>
           </div>

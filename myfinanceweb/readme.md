@@ -19,6 +19,10 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 - `POST /api/books/<book>/edit`, where `<book>` is `finance` or `parents_finance`: body `{changes: [{id, from, to}]}`, with 1 to 500 changes and no repeated ID. `from` and `to` are each `{subcategory_id, adjusted_cents, comments, splits, is_capital}`, where `comments` is null or at most 1000 characters, `splits` is null or 2 to 20 parts in the shape above, and `is_capital` is a boolean. Null in `to` removes the split. An `adjusted_cents` equal to the original amount is stored as null. All changes apply in one transaction, or none do. Returns `{updated}`, the number of changed rows. To undo, send the same request with `from` and `to` swapped.
 - `GET /healthz`: checks that both databases answer. It does not read the tables, so it does not notice a missing table or grant.
 
+### contributions
+
+The Contributions tab reads `registered_contributions` and `contribution_room`. Deposits are grouped by `tax_year`, not calendar year, so RRSP deposits made in the first 60 days of a year count for the previous tax year. **All years** is the default view: each plan card totals all loaded tax years and breaks that total down by tax year. Contribution room and remaining room are annual, so those figures and the monthly chart appear only when a single tax year is selected; in All years the chart shows contributions by tax year instead. Deposits show `account_name` when it is set, otherwise the `account` ID.
+
 Errors of the edit request:
 
 | status | meaning |

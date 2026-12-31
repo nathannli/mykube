@@ -362,6 +362,10 @@ body.has-expanded-card {
   gap: 16px;
 }
 
+.summary.all-years {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .tile h2 {
   color: var(--muted);
   font-size: 14px;
@@ -523,6 +527,42 @@ body.has-expanded-card {
 
 .plan-account-name {
   overflow-wrap: anywhere;
+}
+
+.plan-years-wrap {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.plan-breakdown-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-years {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.plan-years li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-years .year,
+.deposits .year {
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-years .year {
+  font-weight: 600;
 }
 
 .plan-history {

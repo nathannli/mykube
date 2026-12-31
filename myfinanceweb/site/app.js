@@ -1,5 +1,5 @@
 import {
-  applyToBook, buildRows, change, comparisonRange, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, totals, undoOf,
+  applyToBook, buildRows, change, comparisonRange, CONTRIBUTION_ALL_YEARS, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, totals, undoOf,
 } from "./logic.js";
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
 import { drawContributions } from "./contributions.js";
@@ -101,7 +101,6 @@ function drawDashboard() {
 
 function updateNav() {
   const hasContributions = state.contributions !== null;
-  if (!hasContributions && state.view === "contributions") state.view = "expenses";
   $("views").hidden = !hasContributions;
   for (const link of $("views").children) {
     link.href = routeHash(state.book, link.dataset.view);
@@ -116,6 +115,7 @@ function updateNav() {
 
 function renderActiveView() {
   if (expandedCard) setExpanded(expandedCard, false);
+  if (state.contributions === null && state.view === "contributions") state.view = "expenses";
   updateNav();
   const isContributions = state.view === "contributions";
   if (!isContributions && state.allRows.length === 0) return showState("No transactions");
@@ -333,7 +333,8 @@ $("pivot-year").addEventListener("change", (event) => {
   drawDashboard();
 });
 $("contrib-year").addEventListener("change", (event) => {
-  state.contribYear = Number(event.target.value);
+  const value = event.target.value;
+  state.contribYear = value === CONTRIBUTION_ALL_YEARS ? CONTRIBUTION_ALL_YEARS : Number(value);
   drawContributions(state);
 });
 

@@ -1,6 +1,7 @@
 import { baseOption, chartIn, compact, el, MONTHS, theme } from "./charts.js";
 import {
-  contributionPlans, contributionThrough, contributionTotals, contributionYears, formatCents, monthlyContributions,
+  allContributionPlans, CONTRIBUTION_ALL_YEARS, contributionPlans, contributionThrough, contributionTotals,
+  contributionYears, formatCents, monthlyContributions, yearlyContributions,
 } from "./logic.js";
 
 const echarts = globalThis.echarts;
@@ -26,76 +27,106 @@ function depositCountText(count) {
   return `${count} ${count === 1 ? "deposit" : "deposits"}`;
 }
 
-function drawPlanCard(planData, index, colors, state) {
+function drawPlanCard(planData, index, colors, allYears) {
   const {
-    plan, roomCents, contributedCents, remainingCents, percentUsed, over, count, accounts, entries,
+    plan, roomCents, contributedCents, remainingCents, percentUsed, over, count, accounts, entries, years,
   } = planData;
   const open = openPlans.has(plan);
   const titleId = `contrib-plan-title-${plan.toLowerCase()}`;
 
-  let badgeText = "Room not set";
+  let badgeText;
   let badgeClass = "plan-badge";
-  if (over) {
-    badgeText = `Over by ${formatCents(-remainingCents)}`;
-    badgeClass = "plan-badge over";
-  } else if (percentUsed !== null) {
-    badgeText = `${PERCENT.format(percentUsed)}% used`;
-  } else if (roomCents === 0) {
-    badgeText = contributedCents > 0 ? `Over by ${formatCents(contributedCents)}` : "0% used";
-    if (contributedCents > 0) badgeClass = "plan-badge over";
-  }
-
-  let primaryLabel = "Remaining room";
-  let primaryValue = remainingCents === null ? formatCents(contributedCents) : formatCents(remainingCents);
+  let primaryLabel;
+  let primaryValue;
   let primaryClass = "figure";
-  if (roomCents === null) {
-    primaryLabel = "Contributed";
-  } else if (over) {
-    primaryLabel = "Over contribution limit";
-    primaryValue = formatCents(-remainingCents);
-    primaryClass = "figure over";
-  }
-
   let progress = null;
-  if (roomCents !== null && (roomCents > 0 || over)) {
-    const rawPct = roomCents > 0 ? (contributedCents * 100) / roomCents : 100;
-    const clampedPct = Math.max(0, Math.min(100, rawPct));
-    const fill = el("span", { class: `plan-bar${over ? " over" : ""}` });
-    fill.style.width = `${clampedPct}%`;
-    if (!over) fill.style.background = planColor(colors, plan, index);
-    progress = el("div", {
-      class: "plan-track",
-      role: "progressbar",
-      "aria-label": `${plan} room used`,
-      "aria-valuemin": "0",
-      "aria-valuemax": "100",
-      "aria-valuenow": String(Math.round(rawPct)),
-    }, fill);
+  let stats;
+
+  if (allYears) {
+    badgeText = `${years.length} ${years.length === 1 ? "tax year" : "tax years"}`;
+    primaryLabel = "Contributed";
+    primaryValue = formatCents(contributedCents);
+    stats = el("dl", { class: "plan-stats" },
+      el("div", {}, el("dt", { class: "muted" }, "Deposits"), el("dd", { class: "number" }, String(count))),
+      el("div", {}, el("dt", { class: "muted" }, "Tax years"), el("dd", { class: "number" }, String(years.length))),
+      el("div", {}, el("dt", { class: "muted" }, "Accounts"), el("dd", { class: "number" }, String(accounts.length))));
+  } else {
+    badgeText = "Room not set";
+    if (over) {
+      badgeText = `Over by ${formatCents(-remainingCents)}`;
+      badgeClass = "plan-badge over";
+    } else if (percentUsed !== null) {
+      badgeText = `${PERCENT.format(percentUsed)}% used`;
+    } else if (roomCents === 0) {
+      badgeText = contributedCents > 0 ? `Over by ${formatCents(contributedCents)}` : "0% used";
+      if (contributedCents > 0) badgeClass = "plan-badge over";
+    }
+
+    primaryLabel = "Remaining room";
+    primaryValue = remainingCents === null ? formatCents(contributedCents) : formatCents(remainingCents);
+    if (roomCents === null) {
+      primaryLabel = "Contributed";
+    } else if (over) {
+      primaryLabel = "Over contribution limit";
+      primaryValue = formatCents(-remainingCents);
+      primaryClass = "figure over";
+    }
+
+    if (roomCents !== null && (roomCents > 0 || over)) {
+      const rawPct = roomCents > 0 ? (contributedCents * 100) / roomCents : 100;
+      const clampedPct = Math.max(0, Math.min(100, rawPct));
+      const fill = el("span", { class: `plan-bar${over ? " over" : ""}` });
+      fill.style.width = `${clampedPct}%`;
+      if (!over) fill.style.background = planColor(colors, plan, index);
+      progress = el("div", {
+        class: "plan-track",
+        role: "progressbar",
+        "aria-label": `${plan} room used`,
+        "aria-valuemin": "0",
+        "aria-valuemax": "100",
+        "aria-valuenow": String(Math.round(rawPct)),
+      }, fill);
+    }
+
+    stats = el("dl", { class: "plan-stats" },
+      el("div", {}, el("dt", { class: "muted" }, "Contributed"), el("dd", { class: "number" }, formatCents(contributedCents))),
+      el("div", {}, el("dt", { class: "muted" }, "Room"), el("dd", { class: "number" }, roomCents === null ? "–" : formatCents(roomCents))),
+      el("div", {}, el("dt", { class: "muted" }, "Deposits"), el("dd", { class: "number" }, String(count))));
   }
 
-  const stats = el("dl", { class: "plan-stats" },
-    el("div", {}, el("dt", { class: "muted" }, "Contributed"), el("dd", { class: "number" }, formatCents(contributedCents))),
-    el("div", {}, el("dt", { class: "muted" }, "Room"), el("dd", { class: "number" }, roomCents === null ? "–" : formatCents(roomCents))),
-    el("div", {}, el("dt", { class: "muted" }, "Deposits"), el("dd", { class: "number" }, String(count))));
+  let breakdown = null;
+  if (allYears) {
+    if (years.length > 0) {
+      breakdown = el("div", { class: "plan-years-wrap" },
+        el("p", { class: "muted plan-breakdown-title" }, "By tax year"),
+        el("ul", { class: "plan-years", "aria-label": `${plan} by tax year` },
+          ...years.map(({ taxYear, amountCents, count: yearCount }) =>
+            el("li", {},
+              el("span", { class: "year" }, String(taxYear)),
+              el("span", { class: "number" }, `${formatCents(amountCents)} (${yearCount})`)))));
+    }
+  } else if (accounts.length > 0) {
+    breakdown = el("ul", { class: "plan-accounts", "aria-label": `${plan} accounts` },
+      ...accounts.map(({ account, accountName, amountCents, count: accountCount }) =>
+        el("li", {},
+          el("span", accountName !== account ? { class: "plan-account-name", title: account } : { class: "plan-account-name" }, accountName),
+          el("span", { class: "number" }, `${formatCents(amountCents)} (${accountCount})`))));
+  }
 
-  const accountSummary = accounts.length === 0 ? null : el("ul", { class: "plan-accounts", "aria-label": `${plan} accounts` },
-    ...accounts.map(({ account, accountName, amountCents, count: accountCount }) =>
-      el("li", {},
-        el("span", accountName !== account ? { class: "plan-account-name", title: account } : { class: "plan-account-name" }, accountName),
-        el("span", { class: "number" }, `${formatCents(amountCents)} (${accountCount})`))));
-
-  let history = el("p", { class: "muted plan-empty" }, "No deposits in this tax year.");
+  let history = el("p", { class: "muted plan-empty" }, allYears ? "No deposits in any tax year." : "No deposits in this tax year.");
   if (entries.length > 0) {
     const toggleId = `contrib-toggle-${plan.toLowerCase()}`;
     const tableWrap = el("div", { class: "scroll" },
       el("table", { class: "deposits" },
         el("thead", {}, el("tr", {},
           el("th", { scope: "col" }, "Date"),
+          allYears ? el("th", { scope: "col" }, "Tax year") : null,
           el("th", { scope: "col" }, "Account"),
           el("th", { scope: "col", class: "number" }, "Amount"))),
         el("tbody", {}, ...entries.map((entry) =>
           el("tr", {},
             el("td", { class: "date" }, entry.date),
+            allYears ? el("td", { class: "year" }, String(entry.taxYear)) : null,
             el("td", entry.accountName !== entry.account ? { class: "account", title: entry.account } : { class: "account" }, entry.accountName),
             el("td", { class: "number" }, formatCents(entry.amountCents)))))));
     tableWrap.hidden = !open;
@@ -129,12 +160,29 @@ function drawPlanCard(planData, index, colors, state) {
     el("p", { class: primaryClass }, primaryValue),
     progress,
     stats,
-    accountSummary,
+    breakdown,
     history);
 }
 
-function drawMonthlyChart(contributions, taxYear, colors) {
-  const { months, series, totals } = monthlyContributions(contributions, taxYear);
+function drawContributionChart(contributions, taxYear, colors) {
+  let labels;
+  let series;
+  let totals;
+  let description;
+  if (taxYear === CONTRIBUTION_ALL_YEARS) {
+    const yearly = yearlyContributions(contributions);
+    labels = yearly.years.map(String);
+    series = yearly.series;
+    totals = yearly.totals;
+    description = "Registered contributions by tax year for all loaded years.";
+  } else {
+    const monthly = monthlyContributions(contributions, taxYear);
+    labels = monthly.months.map((month) => monthAxisLabel(month, taxYear));
+    series = monthly.series;
+    totals = monthly.totals;
+    description = `Monthly registered contributions for tax year ${taxYear}.`;
+  }
+
   const hasDeposits = totals.some((cents) => cents > 0);
   $("contrib-monthly-empty").hidden = hasDeposits;
   $("contrib-monthly-chart").hidden = !hasDeposits;
@@ -143,8 +191,6 @@ function drawMonthlyChart(contributions, taxYear, colors) {
     return;
   }
 
-  const labels = months.map((month) => monthAxisLabel(month, taxYear));
-  const description = `Monthly registered contributions for tax year ${taxYear}.`;
   const base = baseOption(colors, description, labels);
   const bars = series.map(({ plan, values }, index) => ({
     type: "bar",
@@ -198,41 +244,62 @@ export function drawContributions(state) {
     return;
   }
 
-  if (!years.includes(state.contribYear)) state.contribYear = years[0];
+  if (state.contribYear !== CONTRIBUTION_ALL_YEARS && !years.includes(state.contribYear)) {
+    state.contribYear = CONTRIBUTION_ALL_YEARS;
+  }
   const taxYear = state.contribYear;
-  $("contrib-year").replaceChildren(...years.map((year) => el("option", { value: String(year) }, String(year))));
+  const allYears = taxYear === CONTRIBUTION_ALL_YEARS;
+  $("contrib-year").replaceChildren(
+    el("option", { value: CONTRIBUTION_ALL_YEARS }, "All years"),
+    ...years.map((year) => el("option", { value: String(year) }, String(year))),
+  );
   $("contrib-year").value = String(taxYear);
 
   const through = contributionThrough(contributions);
   $("contrib-through-wrap").hidden = through === null;
   $("contrib-through").textContent = through ?? "";
 
-  const plans = contributionPlans(contributions, taxYear);
+  const plans = allYears ? allContributionPlans(contributions) : contributionPlans(contributions, taxYear);
   const summary = contributionTotals(plans);
+  const depositTaxYears = new Set((contributions.entries ?? []).map((row) => row.tax_year)).size;
 
   $("contrib-total").textContent = formatCents(summary.contributedCents);
-  $("contrib-total-note").textContent = `${depositCountText(summary.count)} in ${taxYear}`;
-  $("contrib-room").textContent = summary.roomCents === null ? "–" : formatCents(summary.roomCents);
-  $("contrib-room-note").textContent = summary.missingRoomPlans.length > 0
-    ? `Room not set for ${summary.missingRoomPlans.join(", ")}`
-    : `CRA room for ${taxYear}`;
+  $("contrib-total-note").textContent = allYears
+    ? `${depositCountText(summary.count)}${depositTaxYears > 0 ? ` across ${depositTaxYears} ${depositTaxYears === 1 ? "tax year" : "tax years"}` : ""}`
+    : `${depositCountText(summary.count)} in ${taxYear}`;
+  $("contrib-summary").classList.toggle("all-years", allYears);
+  $("contrib-room-tile").hidden = allYears;
+  $("contrib-remaining-tile").hidden = allYears;
 
-  const remainingNode = $("contrib-remaining");
-  if (summary.remainingCents === null) {
-    remainingNode.textContent = "–";
-    remainingNode.className = "figure";
-    $("contrib-remaining-note").textContent = "Needs room for every plan";
-  } else if (summary.remainingCents < 0) {
-    remainingNode.textContent = formatCents(-summary.remainingCents);
-    remainingNode.className = "figure over";
-    $("contrib-remaining-note").textContent = "Over combined room";
-  } else {
-    remainingNode.textContent = formatCents(summary.remainingCents);
-    remainingNode.className = "figure";
-    $("contrib-remaining-note").textContent = "Left to contribute";
+  if (!allYears) {
+    $("contrib-room").textContent = summary.roomCents === null ? "–" : formatCents(summary.roomCents);
+    $("contrib-room-note").textContent = summary.missingRoomPlans.length > 0
+      ? `Room not set for ${summary.missingRoomPlans.join(", ")}`
+      : `CRA room for ${taxYear}`;
+
+    const remainingNode = $("contrib-remaining");
+    if (summary.remainingCents === null) {
+      remainingNode.textContent = "–";
+      remainingNode.className = "figure";
+      $("contrib-remaining-note").textContent = "Needs room for every plan";
+    } else if (summary.remainingCents < 0) {
+      remainingNode.textContent = formatCents(-summary.remainingCents);
+      remainingNode.className = "figure over";
+      $("contrib-remaining-note").textContent = "Over combined room";
+    } else {
+      remainingNode.textContent = formatCents(summary.remainingCents);
+      remainingNode.className = "figure";
+      $("contrib-remaining-note").textContent = "Left to contribute";
+    }
   }
 
+  $("contrib-monthly-title").textContent = allYears ? "Contributions by tax year" : "Monthly contributions";
+  $("contrib-monthly-note").textContent = allYears
+    ? "Deposits by tax year and plan for all loaded years."
+    : "Deposits by month and plan for the selected tax year.";
+  $("contrib-monthly-empty").textContent = allYears ? "No deposits recorded." : "No deposits recorded for this tax year.";
+
   const colors = theme();
-  $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, state)));
-  drawMonthlyChart(contributions, taxYear, colors);
+  $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, allYears)));
+  drawContributionChart(contributions, taxYear, colors);
 }

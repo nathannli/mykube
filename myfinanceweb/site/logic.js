@@ -316,6 +316,7 @@ export function applyToBook(book, changes) {
 const BOOK_SLUGS = { finance: "finance", parents: "parents_finance" };
 const SLUG_OF_BOOK = { finance: "finance", parents_finance: "parents" };
 const PLAN_ORDER = { TFSA: 0, RRSP: 1 };
+export const CONTRIBUTION_ALL_YEARS = "all";
 
 const comparePlans = (a, b) => (PLAN_ORDER[a] ?? 99) - (PLAN_ORDER[b] ?? 99) || a.localeCompare(b);
 
@@ -417,6 +418,71 @@ export function contributionTotals(plans) {
   const roomCents = allHaveRoom ? plans.reduce((sum, plan) => sum + plan.roomCents, 0) : null;
   const remainingCents = allHaveRoom ? plans.reduce((sum, plan) => sum + plan.remainingCents, 0) : null;
   return { contributedCents, roomCents, remainingCents, count, missingRoomPlans };
+}
+
+function mergeAccounts(accounts) {
+  const byAccount = new Map();
+  for (const { account, accountName, amountCents, count } of accounts) {
+    const current = byAccount.get(account) ?? { account, accountName, amountCents: 0, count: 0 };
+    if (current.accountName === current.account && accountName !== current.account) {
+      current.accountName = accountName;
+    }
+    current.amountCents += amountCents;
+    current.count += count;
+    byAccount.set(account, current);
+  }
+  return [...byAccount.values()].sort(
+    (a, b) => b.amountCents - a.amountCents || a.accountName.localeCompare(b.accountName),
+  );
+}
+
+// Every loaded deposit, grouped by plan. Room and remaining stay null because
+// contribution room is annual; the per-plan total is split by tax year instead.
+export function allContributionPlans(contributions) {
+  if (!contributions) return [];
+  const plans = new Map();
+  for (const taxYear of contributionYears(contributions)) {
+    for (const planData of contributionPlans(contributions, taxYear)) {
+      const current = plans.get(planData.plan) ?? {
+        plan: planData.plan, roomCents: null, remainingCents: null, percentUsed: null, over: false,
+        contributedCents: 0, count: 0, years: [], entries: [], accounts: [],
+      };
+      current.contributedCents += planData.contributedCents;
+      current.count += planData.count;
+      if (planData.count > 0) {
+        current.years.push({ taxYear, amountCents: planData.contributedCents, count: planData.count });
+      }
+      current.entries.push(...planData.entries);
+      current.accounts.push(...planData.accounts);
+      plans.set(planData.plan, current);
+    }
+  }
+  return [...plans.values()]
+    .sort((a, b) => comparePlans(a.plan, b.plan))
+    .map((planData) => ({
+      ...planData,
+      years: planData.years.sort((a, b) => b.taxYear - a.taxYear),
+      entries: planData.entries.sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1)),
+      accounts: mergeAccounts(planData.accounts),
+    }));
+}
+
+// Yearly totals across all loaded tax years, for the "All years" chart.
+export function yearlyContributions(contributions) {
+  const entries = contributions?.entries ?? [];
+  const years = [...new Set(entries.map((row) => row.tax_year))].sort((a, b) => a - b);
+  const plans = [...new Set(entries.map((row) => row.plan))].sort(comparePlans);
+  const sums = new Map();
+  for (const row of entries) {
+    const key = `${row.plan}/${row.tax_year}`;
+    sums.set(key, (sums.get(key) ?? 0) + row.amount_cents);
+  }
+  const series = plans.map((plan) => ({
+    plan,
+    values: years.map((year) => sums.get(`${plan}/${year}`) ?? 0),
+  }));
+  const totals = years.map((_, index) => series.reduce((sum, item) => sum + item.values[index], 0));
+  return { years, series, totals };
 }
 
 export function monthlyContributions(contributions, taxYear) {
