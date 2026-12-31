@@ -27,7 +27,7 @@ function depositCountText(count) {
   return `${count} ${count === 1 ? "deposit" : "deposits"}`;
 }
 
-function drawPlanCard(planData, index, colors, allYears) {
+function drawPlanCard(planData, index, colors, allYears, estimatedFhsa) {
   const {
     plan, roomCents, contributedCents, remainingCents, percentUsed, over, count, accounts, entries, years,
   } = planData;
@@ -158,6 +158,7 @@ function drawPlanCard(planData, index, colors, allYears) {
         el("span", { class: badgeClass }, badgeText),
         el("button", { type: "button", class: "button card-expand", "aria-expanded": "false", "aria-label": `Expand ${plan}` }, "Expand"))),
     el("p", { class: primaryClass }, primaryValue),
+    plan === "FHSA" ? el("p", { class: "muted" }, `${estimatedFhsa ? "Estimated room · " : ""}Jan 1 – Dec 31 · $8,000 annual limit plus carryforward · $40,000 lifetime`) : null,
     progress,
     stats,
     breakdown,
@@ -261,6 +262,7 @@ export function drawContributions(state) {
 
   const plans = allYears ? allContributionPlans(contributions) : contributionPlans(contributions, taxYear);
   const summary = contributionTotals(plans);
+  const estimatedFhsa = contributions.rooms.some((row) => row.plan === "FHSA" && row.tax_year === taxYear && row.estimated);
   const depositTaxYears = new Set((contributions.entries ?? []).map((row) => row.tax_year)).size;
 
   $("contrib-total").textContent = formatCents(summary.contributedCents);
@@ -281,6 +283,6 @@ export function drawContributions(state) {
       contributedCents: 0, count: 0, accounts: [], entries: [], years: [],
     });
   }
-  $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, allYears)));
+  $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, allYears, estimatedFhsa)));
   drawContributionChart(contributions, taxYear, colors);
 }

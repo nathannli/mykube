@@ -5,7 +5,7 @@ import {
   rankCategories, rankSubcategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
   parseCents, formatCents, changesFor, isChanged, splitStatus, undoOf, applyToBook,
   parseRoute, routeHash, contributionYears, contributionThrough, contributionPlans, contributionTotals, monthlyContributions,
-  allContributionPlans, yearlyContributions,
+  allContributionPlans, yearlyContributions, withFhsaRoom,
 } from "../site/logic.js";
 
 // Category and subcategory ids overlap on purpose, as they do in the database.
@@ -723,4 +723,28 @@ test("contributionPlans and allContributionPlans: one display name merges distin
   const [allTfsa] = allContributionPlans(data);
   assert.deepEqual(allTfsa.accounts, [{ account: "TFSA", accountName: "TFSA", amountCents: 850000, count: 3 }]);
   assert.deepEqual(allTfsa.entries.map((e) => e.id), [2, 1, 3]);
+});
+
+test("FHSA uses calendar dates, preserves RRSP tax years and carries at most $8,000", () => {
+  const entries = [
+    { plan: "FHSA", date: "2024-12-31", tax_year: 2024, amount_cents: 300_000 },
+    { plan: "FHSA", date: "2025-01-01", tax_year: 2024, amount_cents: 100_000 },
+    { plan: "RRSP", date: "2025-01-01", tax_year: 2024, amount_cents: 100_000 },
+  ];
+  const data = withFhsaRoom({ entries }, 2026);
+  assert.deepEqual(data.entries.map((row) => row.tax_year), [2024, 2025, 2024]);
+  assert.deepEqual(data.rooms.map((row) => row.room_cents), [800_000, 1_300_000, 1_600_000]);
+  assert.equal(monthlyContributions(data, 2025).totals[0], 100_000);
+});
+
+test("FHSA respects recorded room and caps estimates at lifetime room", () => {
+  const entries = [2023, 2024, 2025, 2026, 2027].map((year) => ({
+    plan: "FHSA", date: year + "-01-01", amount_cents: year === 2027 ? 700_000 : 800_000,
+  }));
+  const rooms = [{ plan: "FHSA", tax_year: 2023, room_cents: 900_000 }];
+  const data = withFhsaRoom({ entries, rooms }, 2028);
+  assert.equal(data.rooms[0].room_cents, 900_000);
+  assert.equal(data.rooms.at(-1).room_cents, 100_000);
+  assert.equal(withFhsaRoom({ entries: [] }, 2026).rooms[0].room_cents, 800_000);
+  assert.equal(withFhsaRoom(null), null);
 });

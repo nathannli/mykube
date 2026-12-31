@@ -342,6 +342,33 @@ export function contributionYears(contributions) {
   return [...years].sort((a, b) => b - a);
 }
 
+export function withFhsaRoom(contributions, currentYear = new Date().getFullYear()) {
+  if (!contributions) return contributions;
+  const rooms = [...(contributions.rooms ?? [])];
+  const deposits = new Map();
+  const entries = (contributions.entries ?? []).map((row) => {
+    if (row.plan !== "FHSA") return row;
+    const year = Number(row.date.slice(0, 4));
+    deposits.set(year, (deposits.get(year) ?? 0) + row.amount_cents);
+    return { ...row, tax_year: year };
+  });
+  const recorded = new Map(rooms.filter((row) => row.plan === "FHSA").map((row) => [row.tax_year, row.room_cents]));
+  const years = [...recorded.keys(), ...deposits.keys()];
+  const first = years.length ? Math.min(...years) : currentYear;
+  const last = Math.max(currentYear, ...years);
+  const annual = 800_000;
+  let lifetime = 4_000_000;
+  let carry = 0;
+  for (let year = first; year <= last; year++) {
+    const room = recorded.get(year) ?? Math.min(lifetime, annual + carry);
+    if (!recorded.has(year)) rooms.push({ plan: "FHSA", tax_year: year, room_cents: room, estimated: true });
+    const used = deposits.get(year) ?? 0;
+    lifetime = Math.max(0, lifetime - used);
+    carry = Math.min(annual, Math.max(0, room - used));
+  }
+  return { ...contributions, rooms, entries };
+}
+
 export function contributionThrough(contributions) {
   let latest = null;
   for (const row of contributions?.entries ?? []) {

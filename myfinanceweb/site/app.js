@@ -1,5 +1,5 @@
 import {
-  applyToBook, buildRows, change, comparisonRange, CONTRIBUTION_ALL_YEARS, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, totals, undoOf,
+  applyToBook, buildRows, change, comparisonRange, CONTRIBUTION_ALL_YEARS, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, totals, undoOf, withFhsaRoom,
 } from "./logic.js";
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
 import { drawContributions } from "./contributions.js";
@@ -208,7 +208,7 @@ export function applyBook(book, payload) {
   state.allRows = buildRows(payload);
   state.rows = sliceByCapital(state.allRows, state.capital);
   state.taxonomy = taxonomy;
-  state.contributions = contributions;
+  state.contributions = withFhsaRoom(contributions);
   if (state.allRows.length > 0) {
     const options = periodOptions(state.allRows);
     state.period ??= options.months[0];
