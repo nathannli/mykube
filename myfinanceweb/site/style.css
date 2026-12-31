@@ -362,7 +362,7 @@ body.has-expanded-card {
   gap: 16px;
 }
 
-.summary.all-years {
+#contrib-summary {
   grid-template-columns: minmax(0, 1fr);
 }
 
