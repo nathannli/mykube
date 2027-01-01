@@ -366,7 +366,7 @@ export function withFhsaRoom(contributions, currentYear = new Date().getFullYear
     lifetime = Math.max(0, lifetime - used);
     carry = Math.min(annual, Math.max(0, room - used));
   }
-  return { ...contributions, rooms, entries };
+  return { ...contributions, rooms, entries, fhsaLifetimeRemainingCents: lifetime };
 }
 
 export function contributionThrough(contributions) {
