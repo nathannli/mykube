@@ -27,7 +27,7 @@ function depositCountText(count) {
   return `${count} ${count === 1 ? "deposit" : "deposits"}`;
 }
 
-function drawPlanCard(planData, index, colors, allYears, estimatedFhsa) {
+function drawPlanCard(planData, index, colors, allYears, fhsa) {
   const {
     plan, roomCents, contributedCents, remainingCents, percentUsed, over, count, accounts, entries, years,
   } = planData;
@@ -158,9 +158,12 @@ function drawPlanCard(planData, index, colors, allYears, estimatedFhsa) {
         el("span", { class: badgeClass }, badgeText),
         el("button", { type: "button", class: "button card-expand", "aria-expanded": "false", "aria-label": `Expand ${plan}` }, "Expand"))),
     el("p", { class: primaryClass }, primaryValue),
-    plan === "FHSA" ? el("p", { class: "muted" }, `${estimatedFhsa ? "Estimated room · " : ""}Jan 1 – Dec 31 · $8,000 annual limit plus carryforward · $40,000 lifetime`) : null,
+    plan === "FHSA" ? el("p", { class: "muted" }, `${fhsa.estimated ? "Estimated room · " : ""}Jan 1 – Dec 31 · $8,000 annual limit plus carryforward · $40,000 lifetime`) : null,
     progress,
     stats,
+    plan === "FHSA" ? el("ul", { class: "plan-accounts", "aria-label": "FHSA lifetime details" },
+      el("li", {}, "Lifetime room remaining", el("strong", { class: "number" }, `$${formatCents(fhsa.remainingCents)}`)),
+      fhsa.openingYear ? el("li", {}, "15-year closure deadline", el("strong", {}, `Dec 31, ${fhsa.openingYear + 15}`)) : null) : null,
     breakdown,
     history);
 }
@@ -262,7 +265,11 @@ export function drawContributions(state) {
 
   const plans = allYears ? allContributionPlans(contributions) : contributionPlans(contributions, taxYear);
   const summary = contributionTotals(plans);
-  const estimatedFhsa = contributions.rooms.some((row) => row.plan === "FHSA" && row.tax_year === taxYear && row.estimated);
+  const fhsa = {
+    estimated: contributions.rooms.some((row) => row.plan === "FHSA" && row.tax_year === taxYear && row.estimated),
+    remainingCents: contributions.fhsaLifetimeRemainingCents,
+    openingYear: state.book === "finance" ? 2023 : null,
+  };
   const depositTaxYears = new Set((contributions.entries ?? []).map((row) => row.tax_year)).size;
 
   $("contrib-total").textContent = formatCents(summary.contributedCents);
@@ -283,6 +290,6 @@ export function drawContributions(state) {
       contributedCents: 0, count: 0, accounts: [], entries: [], years: [],
     });
   }
-  $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, allYears, estimatedFhsa)));
+  $("contrib-plans").replaceChildren(...plans.map((planData, index) => drawPlanCard(planData, index, colors, allYears, fhsa)));
   drawContributionChart(contributions, taxYear, colors);
 }
