@@ -2,6 +2,15 @@
 
 Website that replaces the two Metabase finance dashboards. A small Flask app (`nathannnli/myfinanceweb`) serves the page, and reads and edits the `finance` and `parents_finance` Postgres databases on `rpi5`. The page calls each database a book.
 
+## tech stack
+
+- **Backend:** Python 3.13 with Flask, served by Werkzeug's built-in server in the container; psycopg 3 (`psycopg[binary]`) talks to PostgreSQL.
+- **Database:** PostgreSQL 19 on `rpi5`, databases `finance` and `parents_finance`, role `finance_web` with column-level update grants.
+- **Frontend:** vanilla JavaScript ES modules, HTML and CSS, with ECharts vendored under `site/vendor/`; no framework or build step.
+- **Packaging:** Docker image `nathannnli/myfinanceweb` built from `app/Dockerfile` (multi-platform via `app/dockerbuild.sh`) and pushed to Docker Hub.
+- **Deployment:** Kubernetes on `rpi5` via `deployment.yaml`, `service.yaml` and `ingress.yaml`; the site directory is mounted from the host and served at `myfinance.internal`.
+- **Tests:** Python `unittest` for the Flask API against a disposable PostgreSQL on `127.0.0.1:5434`, and Node's built-in test runner (`node:test`) for the frontend logic in `site/logic.js`.
+
 **There is no login.** Everyone on the home network or VPN can read and change both books. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
 
 ## layout
@@ -15,7 +24,7 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ## data
 
-- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions, contributions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null. `splits` is null, or the ordered parts of a split transaction as `{subcategory_id, cents}`. `is_capital` is a boolean (default `false`). `contributions` is `{rooms, entries}` when `contribution_room` and `registered_contributions` exist in that database (`finance`), or `null` otherwise (`parents_finance`). Amounts in `contributions` are whole cents (`room_cents`, `amount_cents`).
+- `GET /api/books/finance` and `GET /api/books/parents_finance`: return `{expense_types, categories, subcategories, transactions, contributions}`. `finance` returns only dates from 2024-01-01 onward, because earlier rows are incomplete and unrecoverable; `parents_finance` returns every row. Amounts are whole cents: `cost_cents`, and `adjusted_cents` or null. `splits` is null, or the ordered parts of a split transaction as `{subcategory_id, cents}`. `is_capital` is a boolean (default `false`). `source_account` is the stored account code, or null when the account is unknown (see [source accounts](#source-accounts)). `contributions` is `{rooms, entries}` when `contribution_room` and `registered_contributions` exist in that database (`finance`), or `null` otherwise (`parents_finance`). Amounts in `contributions` are whole cents (`room_cents`, `amount_cents`).
 - `POST /api/books/<book>/edit`, where `<book>` is `finance` or `parents_finance`: body `{changes: [{id, from, to}]}`, with 1 to 500 changes and no repeated ID. `from` and `to` are each `{subcategory_id, adjusted_cents, comments, splits, is_capital}`, where `comments` is null or at most 1000 characters, `splits` is null or 2 to 20 parts in the shape above, and `is_capital` is a boolean. Null in `to` removes the split. An `adjusted_cents` equal to the original amount is stored as null. All changes apply in one transaction, or none do. Returns `{updated}`, the number of changed rows. To undo, send the same request with `from` and `to` swapped.
 - `GET /healthz`: checks that both databases answer. It does not read the tables, so it does not notice a missing table or grant.
 
@@ -51,6 +60,37 @@ These rules hold for a split:
 - If the parts do not add up, for example after a change by hand in SQL, the page counts the transaction as not split and shows "split does not add up".
 
 `db/grants.sql` enforces this: `finance_web` can read, and can update only the category, subcategory, `adjusted_cost`, `comments` and `is_capital` of a transaction. In `expense_splits` it can also insert and delete. When `contribution_room` and `registered_contributions` exist in a database, `grants.sql` grants read-only `SELECT` on both.
+
+### source accounts
+
+Each transaction has `source_account`: the stable code of the account that paid it, or null when the account is unknown. The importers store a code only for new imports; rows that existed before source accounts were added keep NULL permanently and are not backfilled. The API returns the field on every transaction row of both books. `POST /api/books/<book>/edit` never reads or writes it.
+
+The page shows a label instead of the code:
+
+| `source_account` | shown as |
+|---|---|
+| null | Unknown |
+| `amex` | Amex |
+| `ws_debit` | Wealthsimple Debit |
+| `ws_credit` | Wealthsimple Credit |
+| `simplii_debit` | Simplii Debit |
+| `rogers` | Rogers Mastercard |
+| `simplii_visa` | Simplii Visa |
+| `bmo` | BMO |
+| `canadian_tire` | Canadian Tire |
+| `cibc_mc` | CIBC Mastercard |
+| `rbc_cc` | RBC Credit Card |
+| `td_debit` | TD Debit |
+| `td_visa` | TD Visa |
+| any other code | the code as stored |
+
+`amex_annual` is an import type, not a stored value: the importers store `amex` for both regular and annual Amex statements. If a row already holds `amex_annual`, it shows as Amex and is grouped with `amex`. The other labels are the registry descriptions in `mypersonalfinance/sources/registry.py`; a code with no entry is shown as stored.
+
+The label is the **Source Account** column of the transactions table. The **Source Account** filter in the transactions card lists one entry per label present in the loaded book, including **Unknown** when some rows have null, plus **All sources**. It combines with the search, category, period and type filters. **Clear filters** resets it with the others and shows every row again.
+
+The **Source Accounts** card groups the same rows as the spending total above it: the dashboard Period selector, the expense class (All, Non-capital or Capital) and `COALESCE(adjusted_cost, cost)` in cents. It ignores the transactions filters. Its amounts add up to the total above: a split transaction contributes one row per part, and the parts add up to the transaction amount, so a split is not counted twice. The Share column is the group's percentage of that total, shown as `—` when the total is not positive (for example, a period whose refunds exceed its purchases).
+
+Source accounts are read-only in the app. Category, amount, comment, capital and split edits never change `source_account`, and `db/grants.sql` is unchanged: `finance_web` can still update only `category_id`, `subcategory_id`, `adjusted_cost`, `comments` and `is_capital`, so Postgres refuses an update of `source_account` (like `cost`, `date` or `merchant`).
 
 ## tests
 

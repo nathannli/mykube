@@ -28,12 +28,12 @@ FIXTURES = {
         INSERT INTO categories (id, name) VALUES (1, 'Food'), (2, 'Home');
         INSERT INTO subcategories (id, name, category_id, expense_type_id)
         VALUES (1, 'Snacks', 1, 1), (2, 'Lease', 2, 2);
-        INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments)
-        VALUES (1, '2026-12-01', 'Synthetic Bakery', 1, 1, 12.34, NULL, NULL),
-               (2, '2026-12-02', 'Synthetic Refund', 1, 1, -5.10, 0.00, 'paid back'),
-               (3, '2026-12-03', 'Synthetic Castle', 2, 2, 99999999.99, 0.29, NULL),
-               (4, '2023-12-31', 'Synthetic Old Bakery', 1, 1, 5.00, NULL, NULL),
-               (5, '2024-01-01', 'Synthetic New Year Bakery', 1, 1, 4.00, NULL, NULL);
+        INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments, source_account)
+        VALUES (1, '2026-12-01', 'Synthetic Bakery', 1, 1, 12.34, NULL, NULL, 'amex'),
+               (2, '2026-12-02', 'Synthetic Refund', 1, 1, -5.10, 0.00, 'paid back', 'ws_debit'),
+               (3, '2026-12-03', 'Synthetic Castle', 2, 2, 99999999.99, 0.29, NULL, 'ws_credit'),
+               (4, '2023-12-31', 'Synthetic Old Bakery', 1, 1, 5.00, NULL, NULL, NULL),
+               (5, '2024-01-01', 'Synthetic New Year Bakery', 1, 1, 4.00, NULL, NULL, 'simplii_debit');
         INSERT INTO contribution_room (plan, tax_year, room)
         VALUES ('RRSP', 2026, 60755.00), ('TFSA', 2026, 10685.77);
         INSERT INTO registered_contributions (id, date, plan, account, account_name, tax_year, amount, seq)
@@ -44,9 +44,9 @@ FIXTURES = {
         INSERT INTO expense_type (id, type) VALUES (1, 'variable');
         INSERT INTO categories (id, name) VALUES (1, 'Garden');
         INSERT INTO subcategories (id, name, category_id, expense_type_id) VALUES (1, 'Seeds', 1, 1);
-        INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost)
-        VALUES (1, '2026-11-30', 'Synthetic Nursery', 1, 1, 7.00),
-               (2, '2023-06-15', 'Synthetic Old Nursery', 1, 1, 3.00);
+        INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost, source_account)
+        VALUES (1, '2026-11-30', 'Synthetic Nursery', 1, 1, 7.00, 'rogers'),
+               (2, '2023-06-15', 'Synthetic Old Nursery', 1, 1, 3.00, NULL);
     """,
 }
 
@@ -59,13 +59,17 @@ FINANCE = {
     ],
     "transactions": [
         {"id": 1, "date": "2026-12-01", "merchant": "Synthetic Bakery", "cost_cents": 1234,
-         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False},
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False,
+         "source_account": "amex"},
         {"id": 2, "date": "2026-12-02", "merchant": "Synthetic Refund", "cost_cents": -510,
-         "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back", "splits": None, "is_capital": False},
+         "adjusted_cents": 0, "subcategory_id": 1, "comments": "paid back", "splits": None, "is_capital": False,
+         "source_account": "ws_debit"},
         {"id": 3, "date": "2026-12-03", "merchant": "Synthetic Castle", "cost_cents": 9999999999,
-         "adjusted_cents": 29, "subcategory_id": 2, "comments": None, "splits": None, "is_capital": False},
+         "adjusted_cents": 29, "subcategory_id": 2, "comments": None, "splits": None, "is_capital": False,
+         "source_account": "ws_credit"},
         {"id": 5, "date": "2024-01-01", "merchant": "Synthetic New Year Bakery", "cost_cents": 400,
-         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False},
+         "adjusted_cents": None, "subcategory_id": 1, "comments": None, "splits": None, "is_capital": False,
+         "source_account": "simplii_debit"},
     ],
     "contributions": {
         "rooms": [
@@ -139,6 +143,13 @@ class ServerTest(ServerCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([row["date"] for row in response.json["transactions"]],
                          ["2026-12-01", "2026-12-02", "2026-12-03", "2024-01-01"])
+
+    def test_source_account_is_returned_for_each_book(self):
+        finance = self.client.get("/api/books/finance").json["transactions"]
+        self.assertEqual([row["source_account"] for row in finance],
+                         ["amex", "ws_debit", "ws_credit", "simplii_debit"])
+        parents = self.client.get("/api/books/parents_finance").json["transactions"]
+        self.assertEqual([row["source_account"] for row in parents], ["rogers", None])
 
     def test_unknown_api_paths_are_json_404(self):
         for path in ("/api/books/nope", "/api/anything"):
@@ -239,17 +250,18 @@ class EditTest(ServerCase):
         self.addCleanup(self.admin.close)
         self.addCleanup(self.admin.execute, "DELETE FROM expenses WHERE id > 10")
         self.admin.execute("""
-            INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments)
-            VALUES (11, '2026-12-04', 'Synthetic Market', 1, 1, 45.00, NULL, 'two bags'),
-                   (12, '2026-12-04', 'Synthetic Market', 1, 1, 20.00, NULL, NULL),
-                   (13, '2026-12-05', 'Synthetic Landlord', 2, 2, 30.00, 10.00, NULL)
+            INSERT INTO expenses (id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments, source_account)
+            VALUES (11, '2026-12-04', 'Synthetic Market', 1, 1, 45.00, NULL, 'two bags', 'ws_debit'),
+                   (12, '2026-12-04', 'Synthetic Market', 1, 1, 20.00, NULL, NULL, 'amex'),
+                   (13, '2026-12-05', 'Synthetic Landlord', 2, 2, 30.00, 10.00, NULL, NULL)
         """)
         self.before = self.rows()
 
     def rows(self):
         # Straight from the table: the API hides category_id and rows before 2024.
         return {row[0]: tuple(map(str, row[1:])) for row in self.admin.execute("""
-            SELECT id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, comments, is_capital
+            SELECT id, date, merchant, category_id, subcategory_id, cost, adjusted_cost, source_account, comments,
+                   is_capital
             FROM expenses
         """)}
 
@@ -272,15 +284,15 @@ class EditTest(ServerCase):
 
     def test_category_edit_changes_only_subcategory_and_its_category(self):
         self.edit(change(11, values(1), values(2)))
-        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "two bags", "False")})
+        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "ws_debit", "two bags", "False")})
 
     def test_category_edit_keeps_an_adjusted_amount(self):
         self.edit(change(13, values(2, 1000), values(1, 1000)))
-        self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "10.00", "None", "False")})
+        self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "10.00", "None", "None", "False")})
 
     def test_amount_edit_keeps_the_original_amount(self):
         self.edit(change(11, values(1), values(1, 0)))
-        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "two bags", "False")})
+        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "ws_debit", "two bags", "False")})
         row = next(row for row in self.client.get("/api/books/finance").json["transactions"] if row["id"] == 11)
         self.assertEqual((row["cost_cents"], row["adjusted_cents"]), (4500, 0))
 
@@ -297,7 +309,7 @@ class EditTest(ServerCase):
         for cents in (3000, None):
             with self.subTest(cents):
                 self.edit(change(13, values(2, 1000), values(2, cents)))
-                self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "2", "2", "30.00", "None", "None", "False")})
+                self.assert_changed({13: ("2026-12-05", "Synthetic Landlord", "2", "2", "30.00", "None", "None", "None", "False")})
                 self.edit(change(13, values(2), values(2, 1000)))
 
     def test_comment_edit_changes_only_the_comment(self):
@@ -412,8 +424,8 @@ class EditTest(ServerCase):
         changes = [change(11, values(1), values(2, 500)), change(13, values(2, 1000), values(1))]
         self.edit(*changes)
         self.assert_changed({
-            11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "5.00", "two bags", "False"),
-            13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "None", "None", "False"),
+            11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "5.00", "ws_debit", "two bags", "False"),
+            13: ("2026-12-05", "Synthetic Landlord", "1", "1", "30.00", "None", "None", "None", "False"),
         })
         self.edit(*({"id": c["id"], "from": c["to"], "to": c["from"]} for c in changes))
         self.assert_changed({})
@@ -421,8 +433,8 @@ class EditTest(ServerCase):
     def test_same_date_and_merchant_can_both_be_zero(self):
         self.edit(change(11, values(1), values(1, 0)), change(12, values(1), values(1, 0)))
         self.assert_changed({
-            11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "two bags", "False"),
-            12: ("2026-12-04", "Synthetic Market", "1", "1", "20.00", "0.00", "None", "False"),
+            11: ("2026-12-04", "Synthetic Market", "1", "1", "45.00", "0.00", "ws_debit", "two bags", "False"),
+            12: ("2026-12-04", "Synthetic Market", "1", "1", "20.00", "0.00", "amex", "None", "False"),
         })
 
     def test_conflict_changes_nothing(self):
@@ -519,7 +531,7 @@ class EditTest(ServerCase):
         response = self.post({"changes": [change(11, values(1), values(2))]},
                              headers={"Origin": "https://myfinance.internal", "Host": "myfinance.internal"})
         self.assertEqual((response.status_code, response.json), (200, {"updated": 1}))
-        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "two bags", "False")})
+        self.assert_changed({11: ("2026-12-04", "Synthetic Market", "2", "2", "45.00", "None", "ws_debit", "two bags", "False")})
 
     def test_edit_writes_only_the_named_book(self):
         response = self.post({"changes": [change(1, values(1), values(1, 0))]}, book="parents_finance")
@@ -560,6 +572,7 @@ class EditTest(ServerCase):
             " VALUES ('2026-12-06', 'Synthetic Kiosk', 1, 1, 1.00)",
             "DELETE FROM expenses WHERE id = 11",
             "UPDATE expenses SET cost = 0 WHERE id = 11",
+            "UPDATE expenses SET source_account = 'ws_credit' WHERE id = 11",
             "UPDATE expense_splits SET amount = 1",
             "INSERT INTO merchant_name_auto_match (merchant_name, merchant_category, merchant_subcategory)"
             " VALUES ('Synthetic Kiosk', 'Food', 'Snacks')",

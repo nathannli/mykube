@@ -329,6 +329,7 @@ export function drawTransactions(state, rows, save) {
       el("td", { class: "merchant" }, row.merchant, " ", commentCell(row)),
       el("td", { class: "number amount" }, amountCell(row)),
       el("td", { class: "category" }, categoryCell(row)),
+      el("td", { class: "source" }, row.sourceAccountLabel),
       el("td", { class: "capital" }, capitalCell(row)))));
 
   drawSelection(shown);

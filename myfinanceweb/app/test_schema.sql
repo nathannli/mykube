@@ -32,11 +32,18 @@ CREATE TABLE expenses (
     comments text,
     adjusted_cost numeric(10,2),
     is_capital boolean NOT NULL DEFAULT false,
+    source_account text,
     CONSTRAINT expenses_pkey PRIMARY KEY (id),
-    CONSTRAINT expenses_date_merchant_cost_key UNIQUE (date, merchant, cost),
+    CONSTRAINT expenses_source_account_nonblank CHECK (source_account IS NULL OR source_account ~ '[^[:space:]]'),
     CONSTRAINT expenses_category_id_fkey FOREIGN KEY (category_id) REFERENCES categories (id),
     CONSTRAINT expenses_subcategory_id_fkey FOREIGN KEY (subcategory_id) REFERENCES subcategories (id)
 );
+
+-- A purchase can repeat on another account; historical rows without a source keep their own uniqueness.
+CREATE UNIQUE INDEX expenses_date_merchant_cost_source_account_key
+    ON expenses (date, merchant, cost, source_account) WHERE source_account IS NOT NULL;
+CREATE UNIQUE INDEX expenses_date_merchant_cost_null_source_key
+    ON expenses (date, merchant, cost) WHERE source_account IS NULL;
 
 CREATE TABLE expense_splits (
     expense_id integer NOT NULL,

@@ -27,6 +27,31 @@ function sumBy(rows, key) {
 
 const sumCents = (parts) => parts.reduce((sum, { cents }) => sum + cents, 0);
 
+// The stable account codes the importers store. `amex_annual` is only an import type, kept here so an
+// older row would still read as Amex; the importer now stores `amex` for both. A code with no entry is a
+// new account: show it as stored rather than dropping it or guessing a label.
+const SOURCE_ACCOUNT_LABELS = {
+  amex: "Amex",
+  amex_annual: "Amex",
+  ws_debit: "Wealthsimple Debit",
+  ws_credit: "Wealthsimple Credit",
+  simplii_debit: "Simplii Debit",
+  rogers: "Rogers Mastercard",
+  simplii_visa: "Simplii Visa",
+  bmo: "BMO",
+  canadian_tire: "Canadian Tire",
+  cibc_mc: "CIBC Mastercard",
+  rbc_cc: "RBC Credit Card",
+  td_debit: "TD Debit",
+  td_visa: "TD Visa",
+};
+
+// NULL means the source is unknown. `undefined` only happens with a payload from an older server.
+export function sourceAccountLabel(code) {
+  if (code === null || code === undefined) return "Unknown";
+  return SOURCE_ACCOUNT_LABELS[code] ?? code;
+}
+
 export function buildRows(book) {
   const types = byId(book.expense_types);
   const categories = byId(book.categories);
@@ -55,6 +80,8 @@ export function buildRows(book) {
         month: tx.date.slice(0, 7),
         year: tx.date.slice(0, 4),
         merchant: tx.merchant,
+        sourceAccount: tx.source_account ?? null,
+        sourceAccountLabel: sourceAccountLabel(tx.source_account),
         comments: tx.comments,
         isCapital: tx.is_capital,
         costCents: tx.cost_cents,
@@ -132,6 +159,38 @@ export function totals(rows, range) {
     fixed: byType.get("fixed") ?? 0,
     variable: byType.get("variable") ?? 0,
   };
+}
+
+// One option per displayed label, so two codes that read as the same account (amex and a legacy
+// amex_annual) do not make duplicate entries. The filter matches labels, so the value is the label;
+// "Unknown" is how NULL is chosen, and an unmapped code shows (and filters by) itself.
+export function sourceAccountOptions(rows) {
+  const options = new Map();
+  for (const row of rows) {
+    const label = row.sourceAccountLabel;
+    if (!options.has(label)) options.set(label, { value: label, label });
+  }
+  return [...options.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+// Grouped by the displayed Source Account label with the same rows, range and cents measure as
+// `totals`, so the group amounts add up to `total` (and to the summary total when given the same
+// capital slice and range). Splits are already one row per part, and the parts add up to the expense.
+export function sourceAccountTotals(rows, range) {
+  const inRange = filterRows(rows, range);
+  const total = inRange.reduce((sum, row) => sum + row.cents, 0);
+  const groups = new Map();
+  for (const row of inRange) {
+    const source = row.sourceAccountLabel;
+    const current = groups.get(source) ?? { source, cents: 0, count: 0 };
+    current.cents += row.cents;
+    current.count += 1;
+    groups.set(source, current);
+  }
+  const sources = [...groups.values()]
+    .map((group) => ({ ...group, share: total > 0 ? (group.cents * 100) / total : null }))
+    .sort((a, b) => b.cents - a.cents || a.source.localeCompare(b.source));
+  return { total, sources };
 }
 
 export function change(cents, compareCents) {
@@ -241,13 +300,15 @@ export function pivot(rows, monthLimit, { month = null, year = null } = {}) {
   };
 }
 
-export function filterRows(rows, { query, categoryId, subcategoryId, type, start, end }) {
+// `source` matches a stored code or its display label. The label "Unknown" is how NULL is chosen.
+export function filterRows(rows, { query, categoryId, subcategoryId, type, source, start, end }) {
   const text = (query ?? "").trim().toLowerCase();
   return rows.filter((row) =>
     (!text || String(row.id) === text || [row.merchant, row.comments].some((value) => value?.toLowerCase().includes(text))) &&
     (!categoryId || row.categoryId === categoryId) &&
     (!subcategoryId || row.subcategoryId === subcategoryId) &&
     (!type || type === "all" || row.type === type) &&
+    (!source || source === "all" || row.sourceAccount === source || row.sourceAccountLabel === source) &&
     (!start || row.date >= start) &&
     (!end || row.date <= end));
 }
