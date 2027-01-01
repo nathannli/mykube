@@ -2,6 +2,15 @@
 
 Website that replaces the two Metabase finance dashboards. A small Flask app (`nathannnli/myfinanceweb`) serves the page, and reads and edits the `finance` and `parents_finance` Postgres databases on `rpi5`. The page calls each database a book.
 
+## tech stack
+
+- **Backend:** Python 3.13 with Flask, served by Werkzeug's built-in server in the container; psycopg 3 (`psycopg[binary]`) talks to PostgreSQL.
+- **Database:** PostgreSQL 19 on `rpi5`, databases `finance` and `parents_finance`, role `finance_web` with column-level update grants.
+- **Frontend:** vanilla JavaScript ES modules, HTML and CSS, with ECharts vendored under `site/vendor/`; no framework or build step.
+- **Packaging:** Docker image `nathannnli/myfinanceweb` built from `app/Dockerfile` (multi-platform via `app/dockerbuild.sh`) and pushed to Docker Hub.
+- **Deployment:** Kubernetes on `rpi5` via `deployment.yaml`, `service.yaml` and `ingress.yaml`; the site directory is mounted from the host and served at `myfinance.internal`.
+- **Tests:** Python `unittest` for the Flask API against a disposable PostgreSQL on `127.0.0.1:5434`, and Node's built-in test runner (`node:test`) for the frontend logic in `site/logic.js`.
+
 **There is no login.** Everyone on the home network or VPN can read and change both books. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
 
 ## layout
