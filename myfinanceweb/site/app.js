@@ -4,6 +4,7 @@ import {
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
 import { drawContributions } from "./contributions.js";
 import { drawTransactions, subcategoryGroups } from "./transactions.js";
+import { transactionsXlsx } from "./xlsx.js";
 
 const PIVOT_MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -376,6 +377,12 @@ $("filter-source").addEventListener("change", (event) =>
 $("filter-clear").addEventListener("click", () => {
   setFilters({});
   $("transactions-title").focus({ preventScroll: true }); // the button hides itself
+});
+
+$("download").addEventListener("click", () => {
+  const url = URL.createObjectURL(transactionsXlsx(state.allRows));
+  el("a", { href: url, download: `${state.book}-transactions.xlsx` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // some browsers read the file only after the click returns
 });
 
 $("edit-action").addEventListener("keydown", (event) => {

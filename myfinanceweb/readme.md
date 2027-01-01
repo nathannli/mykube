@@ -9,16 +9,16 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 - **Frontend:** vanilla JavaScript ES modules, HTML and CSS, with ECharts vendored under `site/vendor/`; no framework or build step.
 - **Packaging:** Docker image `nathannnli/myfinanceweb` built from `app/Dockerfile` (multi-platform via `app/dockerbuild.sh`) and pushed to Docker Hub.
 - **Deployment:** Kubernetes on `rpi5` via `deployment.yaml`, `service.yaml` and `ingress.yaml`; the site directory is mounted from the host and served at `myfinance.internal`.
-- **Tests:** Python `unittest` for the Flask API against a disposable PostgreSQL on `127.0.0.1:5434`, and Node's built-in test runner (`node:test`) for the frontend logic in `site/logic.js`.
+- **Tests:** Python `unittest` for the Flask API against a disposable PostgreSQL on `127.0.0.1:5434`, and Node's built-in test runner (`node:test`) for the frontend logic in `site/logic.js` and the Excel file in `site/xlsx.js`.
 
 **There is no login.** Everyone on the home network or VPN can read and change both books. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
 
 ## layout
 
-- `site/`: page files. `logic.js` holds all calculations, `charts.js` the charts, `contributions.js` the registered contributions tab, `transactions.js` the table, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
+- `site/`: page files. `logic.js` holds all calculations, `charts.js` the charts, `contributions.js` the registered contributions tab, `transactions.js` the table, `xlsx.js` the Excel download, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
 - `app/`: Flask server (`server.py`), its tests, `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`. The image holds only the server and its requirements.
 - `db/grants.sql`: grants for the database role `finance_web`, used by the tests and on the live server.
-- `tests/`: tests for `logic.js`.
+- `tests/`: tests for `logic.js` and `xlsx.js`.
 - `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5`. The service is `ClusterIP`, so the ingress host `myfinance.internal` is the only way in from outside the cluster.
 - `deploy.sh`: creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
 
@@ -92,11 +92,21 @@ The **Source Accounts** card groups the same rows as the spending total above it
 
 Source accounts are read-only in the app. Category, amount, comment, capital and split edits never change `source_account`, and `db/grants.sql` is unchanged: `finance_web` can still update only `category_id`, `subcategory_id`, `adjusted_cost`, `comments` and `is_capital`, so Postgres refuses an update of `source_account` (like `cost`, `date` or `merchant`).
 
+### excel download
+
+**Download all** in the transactions card saves `<book>-transactions.xlsx`, newest first. It holds every transaction that the page loaded for the book, including edits saved since then, and ignores the filters and the All, Non-capital and Capital choice. For `finance` that means dates from 2024-01-01 onward, because the API returns no earlier rows (see [data](#data)).
+
+- The sheet has one row per table row: a split transaction has one row per part, marked `1 of 3` in **Split part** and sharing one **ID**. **Amount** is the amount of the part, so the column adds up without counting a split twice. A split whose parts do not add up is one row with the whole amount, as on the page.
+- **Original amount** is `cost`, before any edit. For a split only the first part holds it, so that column adds up too.
+- Dates are Excel dates and amounts are numbers. Merchants, comments and names are stored as text, never as formulas.
+
+The browser builds the file in `site/xlsx.js` from the rows it already has, so there is no extra API request, server code or library.
+
 ## tests
 
 The API tests need a disposable Postgres and connect only to `127.0.0.1:5434`. From the repo root:
 
-    node --test myfinanceweb/tests/logic.test.mjs
+    node --test myfinanceweb/tests/*.test.mjs
 
     docker run --rm -d --name myfinanceweb-test -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5434:5432 postgres:19
     until docker exec myfinanceweb-test pg_isready -q -h 127.0.0.1; do sleep 1; done
