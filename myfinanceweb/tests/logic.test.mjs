@@ -266,6 +266,16 @@ test("pivot: month and year filters select matching months", () => {
   assert.equal(both.cell("2026-11", HOME), null);
 });
 
+test("pivot: months after the newest data in the full book are left out", () => {
+  const all = rowsOf(tx(1, "2027-02-05", 100, RENT), tx(2, "2027-01-05", 10, GROCERY), tx(3, "2026-12-05", 60, GROCERY));
+  const slice = all.filter((row) => row.categoryId === FOOD);
+  assert.deepEqual(pivot(all, null, { year: "2027" }).months, ["2027-02", "2027-01"]);
+  assert.deepEqual(pivot(slice, null, { year: "2027" }, all).months, ["2027-02", "2027-01"]);
+  assert.equal(pivot(all, null, { year: "2026" }).months.length, 12);
+  assert.deepEqual(pivot(all, null, { month: "12" }).months, ["2026-12"]);
+  assert.deepEqual(pivot(all, null, { month: "12", year: "2027" }).months, ["2027-12"]);
+});
+
 test("pivot: the two Other subcategories stay in separate rows", () => {
   const { columns, cell } = pivot(rowsOf(
     tx(1, "2026-12-05", 100, HOME_OTHER), tx(2, "2026-12-06", 7, FOOD_OTHER), tx(3, "2026-12-07", 20, GROCERY),

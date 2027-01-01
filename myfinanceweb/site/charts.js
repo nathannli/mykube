@@ -250,7 +250,7 @@ export function drawRanking(state, onFilter) {
 }
 
 function drawPivot(state, onFilter) {
-  const { months, columns, cell } = pivot(state.rows, null, { month: state.pivotMonth, year: state.pivotYear });
+  const { months, columns, cell } = pivot(state.rows, null, { month: state.pivotMonth, year: state.pivotYear }, state.allRows);
   const byYear = monthlyByYear(state.rows, state.allRows);
   const max = Math.max(1, ...months.flatMap((month) => columns.map(({ categoryId }) => cell(month, categoryId) ?? 0)));
 
