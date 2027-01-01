@@ -266,7 +266,7 @@ test("pivot: month and year filters select matching months", () => {
   assert.equal(both.cell("2026-11", HOME), null);
 });
 
-test("pivot: the two Other subcategories stay in separate columns", () => {
+test("pivot: the two Other subcategories stay in separate rows", () => {
   const { columns, cell } = pivot(rowsOf(
     tx(1, "2026-12-05", 100, HOME_OTHER), tx(2, "2026-12-06", 7, FOOD_OTHER), tx(3, "2026-12-07", 20, GROCERY),
     tx(4, "2026-12-08", 3, GROCERY), tx(5, "2026-10-08", 30, RENT), tx(6, "2026-10-09", -30, RENT),
