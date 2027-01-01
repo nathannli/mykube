@@ -1,5 +1,6 @@
 import { el } from "./charts.js";
 import { changesFor, formatCents, isChanged, parseCents, splitStatus, totals } from "./logic.js";
+import { transactionsXlsx } from "./xlsx.js";
 
 const MAX_PARTS = 20;
 const ROWS_KEY = "myfinanceweb.rows";
@@ -243,6 +244,12 @@ function drawSelection(shown) {
   $("tick-all").indeterminate = ticked.size > 0 && ticked.size < shown.length;
 }
 
+function download(rows, name) {
+  const url = URL.createObjectURL(transactionsXlsx(rows));
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // some browsers read the file only after the click returns
+}
+
 // `rows` are the rows that match state.filters. `save(changes, openerId)` sends changes and redraws.
 export function drawTransactions(state, rows, save) {
   closeEditor?.();
@@ -352,6 +359,10 @@ export function drawTransactions(state, rows, save) {
   };
   $("mark-capital").onclick = bulkCapital(true, "mark-capital");
   $("mark-non-capital").onclick = bulkCapital(false, "mark-non-capital");
+
+  $("download-filtered").disabled = rows.length === 0;
+  $("download-filtered").onclick = () => download(rows, `${state.book}-transactions-filtered.xlsx`);
+  $("download-all").onclick = () => download(state.allRows, `${state.book}-transactions.xlsx`);
 
   $("pager").hidden = lastPage === 0;
   $("page-text").textContent = `${first + 1} to ${first + shown.length} of ${rows.length.toLocaleString("en-US")}`;

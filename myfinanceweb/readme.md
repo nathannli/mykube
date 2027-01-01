@@ -94,7 +94,12 @@ Source accounts are read-only in the app. Category, amount, comment, capital and
 
 ### excel download
 
-**Download all** in the transactions card saves `<book>-transactions.xlsx`, newest first. It holds every transaction that the page loaded for the book, including edits saved since then, and ignores the filters and the All, Non-capital and Capital choice. For `finance` that means dates from 2024-01-01 onward, because the API returns no earlier rows (see [data](#data)).
+The transactions card has two buttons. Both files are newest first and include edits saved since the page loaded.
+
+- **Download filtered** saves `<book>-transactions-filtered.xlsx` with every row that matches the filters and the All, Non-capital and Capital choice, on all pages of the table. The count and total above the table describe the same rows. A category or type filter can match only some parts of a split, and then the file holds only those parts. With no filter set it holds the same rows as **Download all**.
+- **Download all** saves `<book>-transactions.xlsx` with every transaction that the page loaded for the book, ignoring the filters and that choice. For `finance` that means dates from 2024-01-01 onward, because the API returns no earlier rows (see [data](#data)).
+
+In both files:
 
 - The sheet has one row per table row: a split transaction has one row per part, marked `1 of 3` in **Split part** and sharing one **ID**. **Amount** is the amount of the part, so the column adds up without counting a split twice. A split whose parts do not add up is one row with the whole amount, as on the page.
 - **Original amount** is `cost`, before any edit. For a split only the first part holds it, so that column adds up too.
