@@ -614,6 +614,14 @@ body.has-expanded-card {
   overflow-wrap: anywhere;
 }
 
+.sources td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.sources th:not(:first-child), .sources td:not(:first-child) {
+  text-align: right;
+}
+
 .chart-tall {
   height: 380px;
 }
@@ -823,7 +831,7 @@ table {
 
 .filters {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: end;
   gap: 12px;
   margin: 12px 0;
@@ -862,6 +870,11 @@ table {
 
 .transactions .category {
   width: 24%;
+}
+
+.transactions .source {
+  width: 18%;
+  overflow-wrap: anywhere;
 }
 
 .transactions .capital {
@@ -1220,7 +1233,7 @@ table {
   }
 
   .transactions td.tick {
-    grid-area: 1 / 1 / 4 / 2;
+    grid-area: 1 / 1 / 5 / 2;
     align-self: start;
     width: auto;
   }
@@ -1250,6 +1263,13 @@ table {
 
   .transactions .capital {
     grid-area: 3 / 2;
+    font-size: 13px;
+  }
+
+  .transactions .source {
+    grid-area: 4 / 2 / 5 / 4;
+    width: auto;
+    color: var(--muted);
     font-size: 13px;
   }
 }

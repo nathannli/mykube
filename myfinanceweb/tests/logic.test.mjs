@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildRows, sliceByCapital, dataThrough, dateRangeText, periodOptions, periodRange, comparisonRange, totals, change,
   rankCategories, rankSubcategories, monthlyByYear, yearlyTotals, categoryTrend, pivot, filterRows,
+  sourceAccountLabel, sourceAccountOptions, sourceAccountTotals,
   parseCents, formatCents, changesFor, isChanged, splitStatus, undoOf, applyToBook,
   parseRoute, routeHash, contributionYears, contributionThrough, contributionPlans, contributionTotals, monthlyContributions,
   allContributionPlans, yearlyContributions, withFhsaRoom,
@@ -13,7 +14,7 @@ const HOME = 1, FOOD = 2, TRAVEL = 3;
 const RENT = 1, HOME_OTHER = 2, GROCERY = 3, FOOD_OTHER = 4, RAIL = 5;
 
 const tx = (id, date, cost_cents, subcategory_id, extra = {}) =>
-  ({ id, date, merchant: "Example Shop", cost_cents, adjusted_cents: null, subcategory_id, comments: null, splits: null, is_capital: false, ...extra });
+  ({ id, date, merchant: "Example Shop", cost_cents, adjusted_cents: null, subcategory_id, comments: null, splits: null, is_capital: false, source_account: null, ...extra });
 
 const book = (...transactions) => ({
   expense_types: [{ id: 1, type: "Variable" }, { id: 2, type: "Fixed" }],
@@ -47,10 +48,38 @@ test("buildRows: an adjustment to 0 counts, a null adjustment falls back to cost
 test("buildRows: full row shape, with the type in lower case", () => {
   assert.deepEqual(rowsOf(tx(7, "2026-12-02", 4500, RENT, { adjusted_cents: 4000, comments: "note" })), [{
     id: 7, key: "7", part: null, splits: null, badSplit: false, totalCents: 4000, ownSubcategoryId: RENT,
-    date: "2026-12-02", month: "2026-12", year: "2026", merchant: "Example Shop", comments: "note", isCapital: false,
+    date: "2026-12-02", month: "2026-12", year: "2026", merchant: "Example Shop",
+    sourceAccount: null, sourceAccountLabel: "Unknown", comments: "note", isCapital: false,
     costCents: 4500, adjustedCents: 4000, cents: 4000, subcategoryId: RENT, subcategory: "Rent",
     categoryId: HOME, category: "Home", label: "Home / Rent", type: "fixed",
   }]);
+});
+
+test("sourceAccountLabel: registered codes, the Amex import type, raw fallback and Unknown", () => {
+  for (const [code, label] of [
+    ["amex", "Amex"], ["amex_annual", "Amex"], ["ws_debit", "Wealthsimple Debit"], ["ws_credit", "Wealthsimple Credit"],
+    ["simplii_debit", "Simplii Debit"], ["rogers", "Rogers Mastercard"], ["simplii_visa", "Simplii Visa"], ["bmo", "BMO"],
+    ["canadian_tire", "Canadian Tire"], ["cibc_mc", "CIBC Mastercard"], ["rbc_cc", "RBC Credit Card"],
+    ["td_debit", "TD Debit"], ["td_visa", "TD Visa"], ["new_card", "new_card"], [null, "Unknown"], [undefined, "Unknown"],
+  ]) assert.equal(sourceAccountLabel(code), label, String(code));
+});
+
+test("buildRows: rows and every split part carry the transaction's raw source and label", () => {
+  const rows = buildRows(book(
+    tx(1, "2026-12-01", 700, RAIL, { source_account: "amex" }),
+    tx(2, "2026-12-02", 10000, HOME_OTHER, { splits: SPLITS, source_account: "ws_credit" }),
+    tx(3, "2026-12-02", 300, RAIL, { source_account: null }),
+  ));
+  assert.deepEqual(rows.map((row) => [row.key, row.sourceAccount, row.sourceAccountLabel]), [
+    ["3", null, "Unknown"],
+    ["2", "ws_credit", "Wealthsimple Credit"], ["2-1", "ws_credit", "Wealthsimple Credit"], ["2-2", "ws_credit", "Wealthsimple Credit"],
+    ["1", "amex", "Amex"],
+  ]);
+  // The split's parts share one source and are still counted once each, as before.
+  assert.deepEqual(totals(rows, DEC), { count: 5, total: 11000, fixed: 5000, variable: 6000 });
+  assert.deepEqual(filterRows(rows, { source: "ws_credit" }).map((row) => row.key), ["2", "2-1", "2-2"]);
+  assert.deepEqual(filterRows(rows, { source: "Amex" }).map((row) => row.key), ["1"]);
+  assert.deepEqual(filterRows(rows, { source: "Unknown" }).map((row) => row.key), ["3"]);
 });
 
 test("buildRows: newest date first, then highest id", () => {
@@ -285,6 +314,72 @@ test("filterRows: the filters combine, start and end are inclusive", () => {
   assert.deepEqual(ids(filterRows(rows, { categoryId: FOOD, subcategoryId: HOME_OTHER })), []);
 });
 
+test("filterRows: source matches a code or label, Unknown selects null, and clearing restores every row", () => {
+  const rows = rowsOf(
+    tx(1, "2026-12-01", 100, GROCERY, { source_account: "amex" }),
+    tx(2, "2026-12-02", 200, GROCERY, { source_account: "ws_debit" }),
+    tx(3, "2026-12-03", 300, GROCERY, { source_account: "ws_credit" }),
+    tx(4, "2026-12-04", 400, GROCERY, { source_account: null }),
+    tx(5, "2026-12-05", 500, GROCERY, { source_account: "new_card" }),
+  );
+  assert.deepEqual(ids(filterRows(rows, { source: "amex" })), [1]);
+  assert.deepEqual(ids(filterRows(rows, { source: "Amex" })), [1]);
+  assert.deepEqual(ids(filterRows(rows, { source: "Wealthsimple Debit" })), [2]);
+  assert.deepEqual(ids(filterRows(rows, { source: "ws_debit" })), [2]);
+  assert.deepEqual(ids(filterRows(rows, { source: "ws_credit" })), [3]);
+  assert.deepEqual(ids(filterRows(rows, { source: "Unknown" })), [4]);
+  assert.deepEqual(ids(filterRows(rows, { source: "new_card" })), [5]);
+  assert.deepEqual(ids(filterRows(rows, { source: "all" })), [5, 4, 3, 2, 1]);
+  assert.deepEqual(ids(filterRows(rows, { source: "" })), [5, 4, 3, 2, 1]);
+  assert.deepEqual(ids(filterRows(rows, { source: undefined })), [5, 4, 3, 2, 1]);
+  assert.deepEqual(ids(filterRows(rows, { source: "Unknown", categoryId: FOOD })), [4]);
+});
+
+test("sourceAccountOptions: one option per shown label, Unknown for null, sorted by label", () => {
+  const rows = rowsOf(
+    tx(1, "2026-12-01", 100, GROCERY, { source_account: "ws_credit" }),
+    tx(2, "2026-12-02", 100, GROCERY, { source_account: "amex" }),
+    tx(3, "2026-12-03", 100, GROCERY, { source_account: null }),
+    tx(4, "2026-12-04", 100, GROCERY, { source_account: "amex" }),
+    tx(5, "2026-12-05", 100, GROCERY, { source_account: "new_card" }),
+    tx(6, "2026-12-06", 100, GROCERY, { source_account: "amex_annual" }),
+  );
+  assert.deepEqual(sourceAccountOptions(rows), [
+    { value: "Amex", label: "Amex" }, { value: "new_card", label: "new_card" },
+    { value: "Unknown", label: "Unknown" }, { value: "Wealthsimple Credit", label: "Wealthsimple Credit" },
+  ]);
+  assert.deepEqual(sourceAccountOptions([]), []);
+});
+
+test("sourceAccountTotals: same range and cents as totals, groups add up, legacy Amex merges, highest first", () => {
+  const rows = rowsOf(
+    tx(1, "2026-12-01", 700, RAIL, { source_account: "amex" }),
+    tx(2, "2026-12-02", 10000, HOME_OTHER, { splits: SPLITS, source_account: "ws_credit" }),
+    tx(3, "2026-12-02", 300, RAIL, { source_account: null }),
+    tx(4, "2026-12-03", -200, GROCERY, { source_account: "amex" }),
+    tx(5, "2026-11-01", 999, GROCERY, { source_account: "ws_debit" }),
+    tx(6, "2026-12-04", 100, GROCERY, { source_account: "amex_annual" }),
+  );
+  const grouped = sourceAccountTotals(rows, DEC);
+  assert.deepEqual(grouped.sources.map(({ source, cents, count, share }) => [source, cents, count, share]), [
+    ["Wealthsimple Credit", 10000, 3, (10000 * 100) / 10900],
+    ["Amex", 600, 3, (600 * 100) / 10900],
+    ["Unknown", 300, 1, (300 * 100) / 10900],
+  ]);
+  assert.equal(grouped.total, 10900);
+  assert.equal(grouped.total, totals(rows, DEC).total);
+  assert.equal(grouped.sources.reduce((sum, group) => sum + group.cents, 0), grouped.total);
+  // Only the current range is grouped, so November is not in December's breakdown.
+  assert.deepEqual(sourceAccountTotals(rows, NOV), {
+    total: 999,
+    sources: [{ source: "Wealthsimple Debit", cents: 999, count: 1, share: 100 }],
+  });
+  const refund = rowsOf(tx(9, "2026-12-01", -100, GROCERY, { source_account: "amex" }));
+  assert.deepEqual(sourceAccountTotals(refund, DEC).sources.map(({ source, cents, share }) => [source, cents, share]),
+    [["Amex", -100, null]]);
+  assert.deepEqual(sourceAccountTotals([], DEC), { total: 0, sources: [] });
+});
+
 for (const [text, cents] of [
   ["$1,234.50", 123450], ["45", 4500], ["-12.3", -1230], [" 12.34 ", 1234], ["-$5", -500], ["1234567.89", 123456789],
   ["1,234,567", 123456700], ["0", 0], ["-0", 0], ["0.29", 29], ["99,999,999.99", 9999999999], ["-99999999.99", -9999999999],
@@ -342,6 +437,18 @@ test("changesFor: a comment edit changes only the comment, and undo brings it ba
     assert.equal(buildRows(after)[0].comments, comments);
     assert.deepEqual(applyToBook(after, undoOf(edit)), before);
   }
+});
+
+test("changesFor and undo never carry source_account, and applyToBook keeps it", () => {
+  const before = book(tx(9, "2026-12-01", 4500, GROCERY, { adjusted_cents: 4000, comments: "old", source_account: "ws_debit" }));
+  const [row] = buildRows(before);
+  const edit = [changeFor(row, { comments: "new", adjustedCents: 0, isCapital: true, subcategoryId: RAIL })];
+  assert.deepEqual(Object.keys(edit[0].from), ["subcategory_id", "adjusted_cents", "comments", "splits", "is_capital"]);
+  assert.deepEqual(Object.keys(edit[0].to), ["subcategory_id", "adjusted_cents", "comments", "splits", "is_capital"]);
+  const after = applyToBook(before, edit);
+  assert.equal(after.transactions[0].source_account, "ws_debit");
+  assert.equal(buildRows(after)[0].sourceAccount, "ws_debit");
+  assert.deepEqual(applyToBook(after, undoOf(edit)), before);
 });
 
 test("changesFor: the original amount and null both clear the edit", () => {

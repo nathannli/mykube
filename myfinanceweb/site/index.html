@@ -67,6 +67,25 @@
       </div>
     </section>
 
+    <section class="card" aria-labelledby="sources-title">
+      <div class="card-head">
+        <div>
+          <h2 id="sources-title">Source Accounts</h2>
+          <p class="muted" id="source-note">Same period and expense class as the total above.</p>
+        </div>
+        <button type="button" class="button card-expand" aria-expanded="false">Expand</button>
+      </div>
+      <div class="scroll">
+        <table class="deposits sources" id="source-table">
+          <thead>
+            <tr><th scope="col">Source Account</th><th scope="col" class="number">Amount</th><th scope="col" class="number">Share</th></tr>
+          </thead>
+          <tbody id="source-rows"></tbody>
+        </table>
+      </div>
+      <p class="muted" id="source-empty" hidden>No transactions in this period.</p>
+    </section>
+
     <div class="pair">
       <section class="card" aria-labelledby="categories-title">
         <div class="card-head">
@@ -187,13 +206,19 @@
             <option value="variable">Variable</option>
           </select>
         </label>
+        <label class="field">
+          <span>Source Account</span>
+          <select id="filter-source" autocomplete="off">
+            <option value="">All sources</option>
+          </select>
+        </label>
         <button type="button" class="button" id="filter-clear" hidden>Clear filters</button>
       </div>
       <p class="muted" id="transactions-count" role="status"></p>
       <fieldset class="editing" id="editing">
       <table class="transactions" id="transactions-table">
         <thead>
-          <tr><th class="tick"><label class="check"><input type="checkbox" id="tick-all" autocomplete="off" aria-label="Select all shown"><span>Select all shown</span></label></th><th scope="col">Date</th><th scope="col">Merchant</th><th scope="col" class="number">Amount</th><th scope="col">Category</th><th scope="col">Class</th></tr>
+          <tr><th class="tick"><label class="check"><input type="checkbox" id="tick-all" autocomplete="off" aria-label="Select all shown"><span>Select all shown</span></label></th><th scope="col">Date</th><th scope="col">Merchant</th><th scope="col" class="number">Amount</th><th scope="col">Category</th><th scope="col">Source Account</th><th scope="col">Class</th></tr>
         </thead>
         <tbody id="transactions-rows"></tbody>
       </table>

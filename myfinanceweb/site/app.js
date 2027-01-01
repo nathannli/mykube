@@ -1,5 +1,5 @@
 import {
-  applyToBook, buildRows, change, comparisonRange, CONTRIBUTION_ALL_YEARS, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, totals, undoOf, withFhsaRoom,
+  applyToBook, buildRows, change, comparisonRange, CONTRIBUTION_ALL_YEARS, dataThrough, dateRangeText, filterRows, formatCents, parseRoute, periodOptions, periodRange, routeHash, sliceByCapital, sourceAccountOptions, sourceAccountTotals, totals, undoOf, withFhsaRoom,
 } from "./logic.js";
 import { drawCharts, drawRanking, el, periodLabel } from "./charts.js";
 import { drawContributions } from "./contributions.js";
@@ -96,7 +96,23 @@ function drawSummary() {
 
 function drawDashboard() {
   drawSummary();
+  drawSources();
   drawCharts(state, showTransactions);
+}
+
+function drawSources() {
+  const through = dataThrough(state.allRows);
+  const currentRange = periodRange(state.period, through);
+  const { sources } = sourceAccountTotals(state.rows, currentRange);
+  $("source-note").textContent = `Same period and expense class as the total above (${dateRangeText(currentRange)}).`;
+  const shareText = (share) => share === null ? "—" : share > 0 && share < 1 ? "<1%" : `${Math.round(share)}%`;
+  $("source-rows").replaceChildren(...sources.map(({ source, cents, share }) =>
+    el("tr", {},
+      el("td", {}, source),
+      el("td", { class: "number" }, formatCents(cents)),
+      el("td", { class: "number" }, shareText(share)))));
+  $("source-table").hidden = sources.length === 0;
+  $("source-empty").hidden = sources.length > 0;
 }
 
 function updateNav() {
@@ -131,13 +147,14 @@ function renderActiveView() {
 }
 
 function drawFiltered() {
-  const { query, categoryId, subcategoryId, type, start, end } = state.filters;
+  const { query, categoryId, subcategoryId, type, source, start, end } = state.filters;
   if ($("filter-query").value !== (query ?? "")) $("filter-query").value = query ?? "";
   $("filter-category").value = subcategoryId ? `subcategory-${subcategoryId}` : categoryId ? `category-${categoryId}` : "";
   // Filters always hold a whole month or a whole year.
   $("filter-period").value = !start ? "" : start.slice(0, 7) === end.slice(0, 7) ? start.slice(0, 7) : start.slice(0, 4);
   $("filter-type").value = type ?? "all";
-  $("filter-clear").hidden = !(query || categoryId || subcategoryId || start || (type ?? "all") !== "all");
+  $("filter-source").value = source ?? "";
+  $("filter-clear").hidden = !(query || categoryId || subcategoryId || start || source || (type ?? "all") !== "all");
   drawTransactions(state, filterRows(state.rows, state.filters), save);
 }
 
@@ -218,6 +235,8 @@ export function applyBook(book, payload) {
     $("filter-period").replaceChildren(el("option", { value: "" }, "All time"), ...periodSelectOptions(options));
     $("filter-category").replaceChildren(el("option", { value: "" }, "All categories"), ...subcategoryGroups(taxonomy, ({ id, name }) =>
       el("option", { value: `category-${id}` }, `${name} (all)`)));
+    $("filter-source").replaceChildren(el("option", { value: "" }, "All sources"),
+      ...sourceAccountOptions(state.allRows).map(({ value, label }) => el("option", { value }, label)));
     fillPivotFilters(options.years);
   }
   renderActiveView();
@@ -352,6 +371,8 @@ $("filter-period").addEventListener("change", (event) => {
   setFilters({ ...state.filters, start, end });
 });
 $("filter-type").addEventListener("change", (event) => setFilters({ ...state.filters, type: event.target.value }));
+$("filter-source").addEventListener("change", (event) =>
+  setFilters({ ...state.filters, source: event.target.value || undefined }));
 $("filter-clear").addEventListener("click", () => {
   setFilters({});
   $("transactions-title").focus({ preventScroll: true }); // the button hides itself

@@ -1,4 +1,9 @@
-"""Flask server for the finance dashboard, backed by one Postgres database per book."""
+"""Flask server for the finance dashboard, backed by one Postgres database per book.
+
+Transactions include `source_account`, the stored account code or null when the
+account is unknown. It is read-only here: the edit API never writes it and the
+finance_web role has no UPDATE grant on that column.
+"""
 
 from __future__ import annotations
 
@@ -26,7 +31,7 @@ QUERIES = {
         SELECT id, to_char(date, 'YYYY-MM-DD') AS date, merchant,
                (cost * 100)::bigint AS cost_cents,
                (adjusted_cost * 100)::bigint AS adjusted_cents,
-               subcategory_id, comments, is_capital,
+               subcategory_id, comments, is_capital, source_account,
                (SELECT json_agg(json_build_object('cents', (amount * 100)::bigint, 'subcategory_id', p.subcategory_id)
                                 ORDER BY position)
                 FROM expense_splits p WHERE p.expense_id = expenses.id) AS splits
