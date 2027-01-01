@@ -144,7 +144,7 @@ function drawLines(id, option, shown, onPoint) {
 function drawMonthly(state, colors, onFilter) {
   const byYear = monthlyByYear(state.rows, state.allRows);
   const years = Object.keys(monthlyByYear(state.allRows)).filter((year) => year >= FIRST_YEAR).sort().reverse();
-  const description = "Monthly total, one line per year. The Total column of the month by category table has these numbers.";
+  const description = "Monthly total, one line per year. The Total row of the month by category table has these numbers.";
   drawLines("monthly", {
     ...baseOption(colors, description, MONTHS),
     series: years.map((year, index) => lineSeries(colors, year, year, byYear[year] ?? Array(12).fill(null), index)),
@@ -250,7 +250,7 @@ export function drawRanking(state, onFilter) {
 }
 
 function drawPivot(state, onFilter) {
-  const { months, columns, cell } = pivot(state.rows, null, { month: state.pivotMonth, year: state.pivotYear });
+  const { months, columns, cell } = pivot(state.rows, null, { month: state.pivotMonth, year: state.pivotYear }, state.allRows);
   const byYear = monthlyByYear(state.rows, state.allRows);
   const max = Math.max(1, ...months.flatMap((month) => columns.map(({ categoryId }) => cell(month, categoryId) ?? 0)));
 
@@ -264,38 +264,35 @@ function drawPivot(state, onFilter) {
     return node;
   }
 
-  const heads = columns.flatMap(({ categoryId, category, subcategories }) => {
+  const monthColumns = months.map((month) => ({ month, label: periodLabel(month), range: periodRange(month, null) }));
+  const amountRow = (head, name, className, filters, centsIn) => el("tr", {}, head,
+    ...monthColumns.map(({ month, label, range }) => amountCell(centsIn(month), `${name}, ${label}`, className, { ...filters, ...range })));
+
+  const body = columns.flatMap(({ categoryId, category, subcategories }) => {
     const open = openCategories.has(categoryId);
     const button = el("button", { type: "button", "aria-expanded": open }, category);
     button.addEventListener("click", () => {
       if (!openCategories.delete(categoryId)) openCategories.add(categoryId);
       drawPivot(state, onFilter);
-      $(`pivot-category-${categoryId}`).firstChild.focus();
+      $(`pivot-category-${categoryId}`).firstChild.focus({ preventScroll: true });
     });
     return [
-      el("th", { scope: "col", id: `pivot-category-${categoryId}` }, button),
-      ...(open ? subcategories.map(({ subcategory }) =>
-        el("th", { scope: "col", class: "sub", "aria-label": `${category} / ${subcategory}` }, subcategory)) : []),
+      amountRow(el("th", { scope: "row", id: `pivot-category-${categoryId}` }, button),
+        category, "", { categoryId }, (month) => cell(month, categoryId)),
+      ...(open ? subcategories.map(({ subcategoryId, subcategory }) => {
+        const name = `${category} / ${subcategory}`;
+        return amountRow(el("th", { scope: "row", class: "sub", "aria-label": name }, subcategory),
+          name, "sub", { subcategoryId }, (month) => cell(month, categoryId, subcategoryId));
+      }) : []),
     ];
   });
 
-  const body = months.map((month) => {
-    const label = periodLabel(month);
-    const range = periodRange(month, null);
-    const total = byYear[month.slice(0, 4)]?.[Number(month.slice(5)) - 1] ?? null;
-    return el("tr", {},
-      el("th", { scope: "row" }, label),
-      amountCell(total, `Total, ${label}`, "total", range),
-      ...columns.flatMap(({ categoryId, category, subcategories }) => [
-        amountCell(cell(month, categoryId), `${category}, ${label}`, "", { categoryId, ...range }),
-        ...(openCategories.has(categoryId) ? subcategories.map(({ subcategoryId, subcategory }) =>
-          amountCell(cell(month, categoryId, subcategoryId), `${category} / ${subcategory}, ${label}`, "sub", { subcategoryId, ...range })) : []),
-      ]));
-  });
-
   $("pivot").replaceChildren(
-    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Month"), el("th", { scope: "col", class: "total" }, "Total"), ...heads)),
-    el("tbody", {}, ...body));
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Category"), ...monthColumns.map(({ label }) => el("th", { scope: "col" }, label)))),
+    el("tbody", {},
+      amountRow(el("th", { scope: "row", class: "total" }, "Total"), "Total", "total", {},
+        (month) => byYear[month.slice(0, 4)]?.[Number(month.slice(5)) - 1] ?? null),
+      ...body));
 }
 
 export function drawCharts(state, onFilter) {

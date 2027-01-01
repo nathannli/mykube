@@ -257,16 +257,18 @@ export function categoryTrend(rows, year, allRows = rows) {
   }));
 }
 
-export function pivot(rows, monthLimit, { month = null, year = null } = {}) {
+export function pivot(rows, monthLimit, { month = null, year = null } = {}, allRows = rows) {
   const months = [];
+  // Months after the newest data would be empty columns ahead of it. The full book decides, not the slice shown.
+  const hasData = (item) => item <= (allRows[0]?.month ?? "");
   const selectedMonth = month ? pad(Number(month)) : null;
   if (selectedMonth || year) {
     if (selectedMonth && year) {
       months.push(`${year}-${selectedMonth}`);
     } else if (year) {
-      for (let number = 12; number >= 1; number--) months.push(`${year}-${pad(number)}`);
+      for (let number = 12; number >= 1; number--) if (hasData(`${year}-${pad(number)}`)) months.push(`${year}-${pad(number)}`);
     } else {
-      for (const item of periodOptions(rows).years) months.push(`${item}-${selectedMonth}`);
+      for (const item of periodOptions(rows).years) if (hasData(`${item}-${selectedMonth}`)) months.push(`${item}-${selectedMonth}`);
     }
   } else if (rows.length > 0) {
     const newest = rows[0].month;
