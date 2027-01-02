@@ -68,6 +68,6 @@ spec:
       volumes:
       - name: site
         hostPath:
-          # Cutover is opt-in: point this to a staged release directory (for example /srv/myfinanceweb/releases/<id>) after running stage-release.sh.
-          path: /home/nathan/git/mykube/myfinanceweb/site
+          # Stage this immutable release on rpi5 before deploying.
+          path: /srv/myfinanceweb/releases/react-v1
           type: Directory

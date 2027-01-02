@@ -24,7 +24,7 @@ FIXTURES_PATH = Path(__file__).resolve().parent / "fixtures.json"
 sys.path.insert(0, str(APP_DIR))
 import server  # noqa: E402
 
-SITE_DIR = Path(os.environ.get("SITE_DIR", str(ROOT / "site"))).resolve()
+SITE_DIR = Path(os.environ.get("SITE_DIR", str(ROOT / "frontend" / "dist"))).resolve()
 if not (SITE_DIR / "index.html").is_file():
     raise SystemExit(f"SITE_DIR is missing index.html: {SITE_DIR}")
 server.SITE_DIR = SITE_DIR
