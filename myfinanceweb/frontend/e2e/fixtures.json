@@ -1,0 +1,419 @@
+{
+  "finance": {
+    "expense_types": [
+      { "id": 1, "type": "Fixed" },
+      { "id": 2, "type": "Variable" }
+    ],
+    "categories": [
+      { "id": 1, "name": "Housing" },
+      { "id": 2, "name": "Food" },
+      { "id": 3, "name": "Transit" },
+      { "id": 4, "name": "Gear" }
+    ],
+    "subcategories": [
+      { "id": 1, "name": "Rent", "category_id": 1, "expense_type_id": 1 },
+      { "id": 2, "name": "Grocery", "category_id": 2, "expense_type_id": 2 },
+      { "id": 3, "name": "Dining", "category_id": 2, "expense_type_id": 2 },
+      { "id": 4, "name": "Subway", "category_id": 3, "expense_type_id": 2 },
+      { "id": 5, "name": "Equipment", "category_id": 4, "expense_type_id": 2 }
+    ],
+    "transactions": [
+      {
+        "id": 101,
+        "date": "2026-02-15",
+        "merchant": "Corner Market",
+        "cost_cents": 10000,
+        "adjusted_cents": 8000,
+        "subcategory_id": 2,
+        "comments": "weekly run",
+        "is_capital": false,
+        "source_account": "amex",
+        "splits": null
+      },
+      {
+        "id": 102,
+        "date": "2026-02-14",
+        "merchant": "City Bistro",
+        "cost_cents": 12000,
+        "adjusted_cents": 10000,
+        "subcategory_id": 3,
+        "comments": "split dinner",
+        "is_capital": false,
+        "source_account": "ws_credit",
+        "splits": [
+          { "cents": 6000, "subcategory_id": 2 },
+          { "cents": 4000, "subcategory_id": 3 }
+        ]
+      },
+      {
+        "id": 103,
+        "date": "2026-02-12",
+        "merchant": "Maple Landlord",
+        "cost_cents": 150000,
+        "adjusted_cents": null,
+        "subcategory_id": 1,
+        "comments": null,
+        "is_capital": false,
+        "source_account": null,
+        "splits": null
+      },
+      {
+        "id": 104,
+        "date": "2026-02-10",
+        "merchant": "Trail Outfitters",
+        "cost_cents": 45000,
+        "adjusted_cents": null,
+        "subcategory_id": 5,
+        "comments": "laptop stand",
+        "is_capital": true,
+        "source_account": "amex_annual",
+        "splits": null
+      },
+      {
+        "id": 105,
+        "date": "2026-02-09",
+        "merchant": "Trail Outfitters Refund",
+        "cost_cents": -2500,
+        "adjusted_cents": null,
+        "subcategory_id": 5,
+        "comments": "partial return",
+        "is_capital": true,
+        "source_account": "amex",
+        "splits": null
+      },
+      {
+        "id": 106,
+        "date": "2026-02-08",
+        "merchant": "=SUM(A1)",
+        "cost_cents": 7000,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": "<tag> & note",
+        "is_capital": false,
+        "source_account": "future_card",
+        "splits": [
+          { "cents": 3000, "subcategory_id": 2 },
+          { "cents": 2000, "subcategory_id": 3 }
+        ]
+      },
+      {
+        "id": 107,
+        "date": "2026-02-06",
+        "merchant": "Metro Pass",
+        "cost_cents": 5000,
+        "adjusted_cents": null,
+        "subcategory_id": 4,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "td_debit",
+        "splits": null
+      },
+      {
+        "id": 108,
+        "date": "2026-02-05",
+        "merchant": "Zero Sample",
+        "cost_cents": 0,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": "no charge",
+        "is_capital": false,
+        "source_account": "bmo",
+        "splits": null
+      },
+      {
+        "id": 109,
+        "date": "2026-02-04",
+        "merchant": "Fresh Bakery",
+        "cost_cents": 2200,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "rogers",
+        "splits": null
+      },
+      {
+        "id": 110,
+        "date": "2026-02-03",
+        "merchant": "Harbor Coffee",
+        "cost_cents": 1500,
+        "adjusted_cents": null,
+        "subcategory_id": 3,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "rogers",
+        "splits": null
+      },
+      {
+        "id": 111,
+        "date": "2026-01-14",
+        "merchant": "Maple Landlord",
+        "cost_cents": 150000,
+        "adjusted_cents": null,
+        "subcategory_id": 1,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "simplii_debit",
+        "splits": null
+      },
+      {
+        "id": 112,
+        "date": "2026-01-10",
+        "merchant": "Corner Market",
+        "cost_cents": 9000,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "amex",
+        "splits": null
+      },
+      {
+        "id": 113,
+        "date": "2026-01-20",
+        "merchant": "Desk Supply",
+        "cost_cents": 20000,
+        "adjusted_cents": null,
+        "subcategory_id": 5,
+        "comments": "late jan excluded from partial compare",
+        "is_capital": true,
+        "source_account": "td_visa",
+        "splits": null
+      },
+      {
+        "id": 114,
+        "date": "2025-11-12",
+        "merchant": "Gear Return",
+        "cost_cents": -12000,
+        "adjusted_cents": null,
+        "subcategory_id": 5,
+        "comments": "net refund month",
+        "is_capital": true,
+        "source_account": "amex",
+        "splits": null
+      },
+      {
+        "id": 115,
+        "date": "2025-02-12",
+        "merchant": "Maple Landlord",
+        "cost_cents": 140000,
+        "adjusted_cents": null,
+        "subcategory_id": 1,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "simplii_debit",
+        "splits": null
+      },
+      {
+        "id": 116,
+        "date": "2025-02-10",
+        "merchant": "Corner Market",
+        "cost_cents": 6000,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "amex",
+        "splits": null
+      },
+      {
+        "id": 117,
+        "date": "2025-02-22",
+        "merchant": "Metro Pass",
+        "cost_cents": 4500,
+        "adjusted_cents": null,
+        "subcategory_id": 4,
+        "comments": "late feb excluded from partial compare",
+        "is_capital": false,
+        "source_account": "td_debit",
+        "splits": null
+      },
+      {
+        "id": 118,
+        "date": "2025-01-12",
+        "merchant": "Maple Landlord",
+        "cost_cents": 140000,
+        "adjusted_cents": null,
+        "subcategory_id": 1,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "simplii_debit",
+        "splits": null
+      },
+      {
+        "id": 119,
+        "date": "2024-12-10",
+        "merchant": "Winter Cafe",
+        "cost_cents": 3500,
+        "adjusted_cents": null,
+        "subcategory_id": 3,
+        "comments": "no comparison year",
+        "is_capital": false,
+        "source_account": null,
+        "splits": null
+      },
+      {
+        "id": 120,
+        "date": "2024-06-05",
+        "merchant": "Summer Market",
+        "cost_cents": 4800,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "cibc_mc",
+        "splits": null
+      },
+      {
+        "id": 121,
+        "date": "2024-06-04",
+        "merchant": "City Diner",
+        "cost_cents": 3200,
+        "adjusted_cents": null,
+        "subcategory_id": 3,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "rbc_cc",
+        "splits": null
+      },
+      {
+        "id": 122,
+        "date": "2024-06-03",
+        "merchant": "Bus Card",
+        "cost_cents": 1900,
+        "adjusted_cents": null,
+        "subcategory_id": 4,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "canadian_tire",
+        "splits": null
+      },
+      {
+        "id": 123,
+        "date": "2024-06-02",
+        "merchant": "Old Bakery",
+        "cost_cents": 1100,
+        "adjusted_cents": null,
+        "subcategory_id": 2,
+        "comments": null,
+        "is_capital": false,
+        "source_account": "ws_debit",
+        "splits": null
+      }
+    ],
+    "contributions": {
+      "rooms": [
+        { "plan": "TFSA", "tax_year": 2026, "room_cents": 700000 },
+        { "plan": "RRSP", "tax_year": 2026, "room_cents": 1500000 },
+        { "plan": "TFSA", "tax_year": 2025, "room_cents": 700000 }
+      ],
+      "entries": [
+        {
+          "id": 1,
+          "date": "2026-02-01",
+          "plan": "TFSA",
+          "account": "tfsa-main",
+          "account_name": "Main TFSA",
+          "tax_year": 2026,
+          "amount_cents": 250000
+        },
+        {
+          "id": 2,
+          "date": "2026-01-20",
+          "plan": "RRSP",
+          "account": "rrsp-01",
+          "account_name": null,
+          "tax_year": 2025,
+          "amount_cents": 300000
+        },
+        {
+          "id": 3,
+          "date": "2026-01-15",
+          "plan": "FHSA",
+          "account": "fhsa-main",
+          "account_name": "First Home",
+          "tax_year": 2026,
+          "amount_cents": 400000
+        },
+        {
+          "id": 4,
+          "date": "2025-05-10",
+          "plan": "TFSA",
+          "account": "tfsa-main",
+          "account_name": "Main TFSA",
+          "tax_year": 2025,
+          "amount_cents": 750000
+        }
+      ]
+    }
+  },
+  "parents_finance": {
+    "expense_types": [
+      { "id": 10, "type": "Fixed" },
+      { "id": 11, "type": "Variable" }
+    ],
+    "categories": [
+      { "id": 20, "name": "Utilities" },
+      { "id": 21, "name": "Groceries" }
+    ],
+    "subcategories": [
+      { "id": 30, "name": "Power", "category_id": 20, "expense_type_id": 10 },
+      { "id": 31, "name": "Market", "category_id": 21, "expense_type_id": 11 },
+      { "id": 32, "name": "Pharmacy", "category_id": 21, "expense_type_id": 11 }
+    ],
+    "transactions": [
+      {
+        "id": 201,
+        "date": "2026-02-11",
+        "merchant": "Hydro North",
+        "cost_cents": 18000,
+        "adjusted_cents": null,
+        "subcategory_id": 30,
+        "comments": "monthly bill",
+        "is_capital": false,
+        "source_account": "rbc_cc",
+        "splits": null
+      },
+      {
+        "id": 202,
+        "date": "2026-02-07",
+        "merchant": "Valley Mart",
+        "cost_cents": 9500,
+        "adjusted_cents": null,
+        "subcategory_id": 31,
+        "comments": null,
+        "is_capital": false,
+        "source_account": null,
+        "splits": [
+          { "cents": 6500, "subcategory_id": 31 },
+          { "cents": 3000, "subcategory_id": 32 }
+        ]
+      },
+      {
+        "id": 203,
+        "date": "2026-02-03",
+        "merchant": "Valley Mart Refund",
+        "cost_cents": -1500,
+        "adjusted_cents": null,
+        "subcategory_id": 31,
+        "comments": "damaged item",
+        "is_capital": false,
+        "source_account": "rbc_cc",
+        "splits": null
+      },
+      {
+        "id": 204,
+        "date": "2023-11-15",
+        "merchant": "Legacy Power",
+        "cost_cents": 11000,
+        "adjusted_cents": null,
+        "subcategory_id": 30,
+        "comments": "kept before 2024",
+        "is_capital": false,
+        "source_account": "bmo",
+        "splits": null
+      }
+    ],
+    "contributions": null
+  }
+}
