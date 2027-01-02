@@ -52,7 +52,7 @@ jobs:
             grafana/ingress.yaml \
             headlamp \
             homepage \
-            myfinanceweb \
+            myfinanceweb/*.yaml \
             myhousescraperweb \
             openwebui/kubectl-yaml \
             prometheus \
