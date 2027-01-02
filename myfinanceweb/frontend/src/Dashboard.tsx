@@ -113,7 +113,7 @@ function ReadyDashboard({ state, onFilter, update }: Omit<Props, "state"> & { st
     }
     return <button type="button" id={id} aria-expanded={open} onClick={onClick}>
       <span className="name">{name}</span><span className="track" aria-hidden="true"><span className={`bar ${cents < 0 ? "negative" : ""}`} style={{ left: percent(Math.min(cents, 0) - low), width: percent(Math.abs(cents)) }} /></span>
-      <span className="number">{formatCents(cents)}</span><span className={`change ${change.cents !== null && change.cents > 0 ? "up" : change.cents !== null && change.cents < 0 ? "down" : ""}`} role={change.cents === null ? "img" : undefined} aria-label={change.cents === null ? "nothing to compare with" : undefined}>{text}</span>
+      <span className="number">{formatCents(cents)}</span><span className={`change ${compareCents === 0 || change.cents === null ? "" : change.cents > 0 ? "up" : change.cents < 0 ? "down" : ""}`} role={change.cents === null ? "img" : undefined} aria-label={change.cents === null ? "nothing to compare with" : undefined}>{text}</span>
     </button>;
   };
   const byYear = monthlyByYear(state.rows, state.allRows);

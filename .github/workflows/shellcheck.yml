@@ -5,11 +5,15 @@ on:
     paths:
       - "deploy-all.sh"
       - "**/deploy.sh"
+      - "myfinanceweb/stage-release.sh"
+      - "myfinanceweb/tests/release.sh"
       - ".github/workflows/shellcheck.yml"
   pull_request:
     paths:
       - "deploy-all.sh"
       - "**/deploy.sh"
+      - "myfinanceweb/stage-release.sh"
+      - "myfinanceweb/tests/release.sh"
       - ".github/workflows/shellcheck.yml"
   workflow_dispatch:
 
@@ -21,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Run shellcheck on deploy scripts
+      - name: Run shellcheck on deploy and release scripts
         run: |
-          mapfile -t files < <(git ls-files 'deploy-all.sh' '*/deploy.sh')
+          mapfile -t files < <(git ls-files 'deploy-all.sh' '*/deploy.sh' 'myfinanceweb/stage-release.sh' 'myfinanceweb/tests/release.sh')
           shellcheck "${files[@]}"

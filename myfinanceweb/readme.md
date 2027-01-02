@@ -133,14 +133,20 @@ Run type checks, unit tests, production build, and browser tests:
     cd myfinanceweb/frontend
     npm run verify
 
-`npm run test:e2e` runs the Playwright suite (`e2e/app-parity.spec.ts`) against the real Flask server (`app/server.py`) backed by in-memory synthetic fixtures (`e2e/fixtures.json` via `e2e/fixture_server.py`). It never reads real financial records or connects to PostgreSQL. Target either frontend with the same suite:
+`npm run test:e2e` runs the Playwright suite in `e2e/` against the real Flask server (`app/server.py`) backed by in-memory synthetic fixtures (`e2e/fixtures.json` via `e2e/fixture_server.py`). It never reads real financial records or connects to PostgreSQL. Target either frontend with the same suite:
 
-    MYFINANCEWEB_TARGET=legacy npm run test:e2e
-    MYFINANCEWEB_TARGET=react npm run test:e2e
+    MYFINANCEWEB_TARGET=legacy npm run test:e2e -- --update-snapshots=all
+    MYFINANCEWEB_TARGET=react npm run test:e2e -- --update-snapshots=none
 
 Optional overrides: `MYFINANCEWEB_SITE_DIR` (explicit absolute static root), `MYFINANCEWEB_E2E_PORT` (default `18000`), and `MYFINANCEWEB_PYTHON` (override Python interpreter; by default auto-selects `python3` if `flask` and `psycopg` are installed, otherwise falls back to `uv run --no-project --python 3.13 --with-requirements ../app/requirements.txt python`).
 
-CI (`.github/workflows/myfinanceweb-tests.yml`) runs `logic`, `api` (against disposable PostgreSQL 19), and `frontend` (`npm ci --strict-peer-deps`, typecheck, build, `stage-release.sh verify dist`, and the Playwright parity suite against both `legacy` and `react`).
+Run the legacy suite first. It generates temporary screenshot references for desktop and mobile in light and dark modes. React compares against those images using the same Chromium build. This detects differences between the two frontends. Changes shared by both can pass. Before retiring the legacy site, replace it with reviewed Linux baselines.
+
+The myfinanceweb workflow cancels superseded runs on the same ref and limits each job to 5–20 minutes. It checks types and lint in application code, Playwright tests and configuration. Failed browser runs retain reports, screenshots and traces for seven days. The dependency job fails for high or critical npm advisories and any known vulnerability in the resolved Python application dependencies.
+
+From `frontend/`, run `../tests/release.sh dist` after building to exercise staging, corruption checks and recovery with a stubbed kubectl. CI uses independent disposable PostgreSQL 19 services for API tests and browser persistence tests.
+
+For browser persistence tests, build the frontend and run `npm run test:postgres` from `frontend/` against a fresh disposable PostgreSQL instance on `127.0.0.1:5434`. Use the Docker command above with an empty data directory. The suite recreates both books and the test role. Destroy the test instance after each run. Never point it at a live database.
 
 ## first deploy
 

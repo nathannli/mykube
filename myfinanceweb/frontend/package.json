@@ -9,8 +9,9 @@
     "build": "vite build",
     "test": "node --test ../tests/*.test.mjs",
     "test:e2e": "playwright test",
-    "lint": "oxlint src -D correctness -D react/rules-of-hooks",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build && MYFINANCEWEB_TARGET=legacy npm run test:e2e && MYFINANCEWEB_TARGET=react npm run test:e2e"
+    "lint": "oxlint src e2e integration *.ts -D correctness -D react/rules-of-hooks",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build && MYFINANCEWEB_TARGET=legacy npm run test:e2e -- --update-snapshots=all && MYFINANCEWEB_TARGET=react npm run test:e2e -- --update-snapshots=none",
+    "test:postgres": "playwright test --config playwright.postgres.config.ts"
   },
   "dependencies": {
     "@heroui/react": "3.2.9",
