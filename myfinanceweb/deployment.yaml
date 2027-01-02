@@ -20,6 +20,8 @@ spec:
     spec:
       nodeSelector:
         kubernetes.io/hostname: rpi5
+      # Flask runs as PID 1 and ignores SIGTERM, so every stop lasts the full grace period.
+      terminationGracePeriodSeconds: 5
       containers:
       - name: myfinanceweb
         image: nathannnli/myfinanceweb:v8
