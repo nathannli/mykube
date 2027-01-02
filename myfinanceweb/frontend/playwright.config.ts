@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { resolvePythonCommand } from "./playwright-python";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
@@ -19,21 +19,6 @@ function resolveSiteDir(): string {
     return path.resolve(frontendDir, "../site");
   }
   throw new Error(`Unknown MYFINANCEWEB_TARGET "${target}". Use "legacy", "react", or MYFINANCEWEB_SITE_DIR.`);
-}
-
-function resolvePythonCommand(): string {
-  if (process.env.MYFINANCEWEB_PYTHON) {
-    return process.env.MYFINANCEWEB_PYTHON;
-  }
-  for (const candidate of ["python3", "python"]) {
-    try {
-      execFileSync(candidate, ["-c", "import flask, psycopg"], { stdio: "ignore" });
-      return candidate;
-    } catch {
-      // Try next candidate or uv fallback.
-    }
-  }
-  return "uv run --no-project --python 3.13 --with-requirements ../app/requirements.txt python";
 }
 
 const siteDir = resolveSiteDir();

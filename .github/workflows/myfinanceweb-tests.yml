@@ -11,11 +11,16 @@ on:
       - ".github/workflows/myfinanceweb-tests.yml"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   logic:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,8 +31,9 @@ jobs:
         run: node --test myfinanceweb/tests/*.test.mjs
 
   api:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
-    services:
+    services: &postgres
       postgres:
         image: postgres:19
         env:
@@ -54,7 +60,30 @@ jobs:
       - name: Run API tests
         run: python -m unittest -v
 
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Audit npm lockfile
+        working-directory: myfinanceweb/frontend
+        run: npm audit --audit-level=high
+      - name: Audit resolved Python dependencies
+        if: ${{ !cancelled() }}
+        run: |
+          pip install pip-audit==2.10.1
+          pip install --target "$RUNNER_TEMP/app-deps" -r myfinanceweb/app/requirements.txt
+          pip-audit --path "$RUNNER_TEMP/app-deps"
+
   frontend:
+    timeout-minutes: 20
+    services: *postgres
     runs-on: ubuntu-24.04  # Playwright 1.58 lacks Chromium support on Ubuntu 26.04.
     defaults:
       run:
@@ -84,13 +113,27 @@ jobs:
         run: npm run build
       - name: Verify built asset manifest
         run: ../stage-release.sh verify dist
+      - name: Exercise release staging and rollback
+        run: ../tests/release.sh dist
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Run E2E parity suite against legacy site
         env:
           MYFINANCEWEB_TARGET: legacy
-        run: npm run test:e2e
+        run: npm run test:e2e -- --update-snapshots=all
       - name: Run E2E parity suite against built React site
         env:
           MYFINANCEWEB_TARGET: react
-        run: npm run test:e2e
+        run: npm run test:e2e -- --update-snapshots=none
+      - name: Test React edits against PostgreSQL
+        run: npm run test:postgres
+      - name: Save browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: myfinanceweb-browser-${{ github.run_attempt }}
+          path: |
+            myfinanceweb/frontend/playwright-report/
+            myfinanceweb/frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

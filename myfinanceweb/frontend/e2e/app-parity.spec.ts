@@ -418,7 +418,7 @@ test.describe("myfinanceweb parity", () => {
     await txRegion(page).getByRole("button", { name: "Restore original" }).click();
     await expect(txRegion(page)).toContainText("Saved.");
     const restoreEdit = await lastEdit(request);
-    expect((restoreEdit?.body.changes[0] as { to: { adjusted_cents: number | null } }).to.adjusted_cents).toBeNull();
+    expect(restoreEdit?.body.changes[0]).toMatchObject({ to: { adjusted_cents: null } });
 
     // Comment edit + Escape cancel restores focus.
     const commentOpener = txRegion(page).getByRole("button", { name: /Add comment, 2026-02-12 Maple Landlord/ });
