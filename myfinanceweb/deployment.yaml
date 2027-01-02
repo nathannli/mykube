@@ -8,6 +8,8 @@ metadata:
 spec:
   revisionHistoryLimit: 3
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: myfinanceweb
@@ -66,5 +68,6 @@ spec:
       volumes:
       - name: site
         hostPath:
+          # Cutover is opt-in: point this to a staged release directory (for example /srv/myfinanceweb/releases/<id>) after running stage-release.sh.
           path: /home/nathan/git/mykube/myfinanceweb/site
           type: Directory

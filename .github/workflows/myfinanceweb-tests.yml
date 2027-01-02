@@ -53,3 +53,44 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run API tests
         run: python -m unittest -v
+
+  frontend:
+    runs-on: ubuntu-24.04  # Playwright 1.58 lacks Chromium support on Ubuntu 26.04.
+    defaults:
+      run:
+        working-directory: myfinanceweb/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: myfinanceweb/frontend/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: myfinanceweb/app/requirements.txt
+      - name: Install Python dependencies
+        working-directory: myfinanceweb/app
+        run: pip install -r requirements.txt
+      - name: Install frontend dependencies
+        run: npm ci --strict-peer-deps
+      - name: Typecheck frontend
+        run: npm run typecheck
+      - name: Lint frontend
+        run: npm run lint
+      - name: Build frontend
+        run: npm run build
+      - name: Verify built asset manifest
+        run: ../stage-release.sh verify dist
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run E2E parity suite against legacy site
+        env:
+          MYFINANCEWEB_TARGET: legacy
+        run: npm run test:e2e
+      - name: Run E2E parity suite against built React site
+        env:
+          MYFINANCEWEB_TARGET: react
+        run: npm run test:e2e

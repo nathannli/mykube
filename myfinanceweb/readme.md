@@ -15,12 +15,14 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 ## layout
 
-- `site/`: page files. `logic.js` holds all calculations, `charts.js` the charts, `contributions.js` the registered contributions tab, `transactions.js` the table, `xlsx.js` the Excel download, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
+- `site/`: legacy page files served by default until cutover. `logic.js` holds all calculations, `charts.js` the charts, `contributions.js` the registered contributions tab, `transactions.js` the table, `xlsx.js` the Excel download, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
+- `frontend/`: React + strict TypeScript + Vite + HeroUI replacement frontend built alongside `site/`. Includes `playwright.config.ts` and `e2e/` (synthetic fixtures, Flask fixture runner, XLSX verifier, and parity browser tests). Generated `dist/`, `node_modules/`, and Playwright reports are gitignored.
 - `app/`: Flask server (`server.py`), its tests, `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`. The image holds only the server and its requirements.
 - `db/grants.sql`: grants for the database role `finance_web`, used by the tests and on the live server.
 - `tests/`: tests for `logic.js` and `xlsx.js`.
-- `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5`. The service is `ClusterIP`, so the ingress host `myfinance.internal` is the only way in from outside the cluster.
-- `deploy.sh`: creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
+- `stage-release.sh`: verifies a built `dist/` tree (checks `index.html`, local asset references, no external URLs, readable permissions for UID 10001) and stages it into a new immutable versioned directory with an adjacent `.sha256` checksum file.
+- `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5` with rollout strategy `Recreate`. The service is `ClusterIP`, so the ingress host `myfinance.internal` is the only way in from outside the cluster.
+- `deploy.sh`: checks the `hostPath.path` directory (including mandatory checksums for staged releases) when running on `rpi5` or with `MYFINANCEWEB_CHECK_SITE=1`, creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
 
 ## data
 
@@ -117,6 +119,28 @@ The API tests need a disposable Postgres and connect only to `127.0.0.1:5434`. F
     until docker exec myfinanceweb-test pg_isready -q -h 127.0.0.1; do sleep 1; done
     (cd myfinanceweb/app && uv run --no-project --python 3.13 --with-requirements requirements.txt python -m unittest -v)
     docker stop myfinanceweb-test
+
+### frontend verification and browser parity tests
+
+The frontend project in `myfinanceweb/frontend/` uses Node 24 and a locked npm install. Install dependencies and Playwright Chromium once:
+
+    cd myfinanceweb/frontend
+    npm ci --strict-peer-deps
+    npx playwright install chromium
+
+Run type checks, unit tests, production build, and browser tests:
+
+    cd myfinanceweb/frontend
+    npm run verify
+
+`npm run test:e2e` runs the Playwright suite (`e2e/app-parity.spec.ts`) against the real Flask server (`app/server.py`) backed by in-memory synthetic fixtures (`e2e/fixtures.json` via `e2e/fixture_server.py`). It never reads real financial records or connects to PostgreSQL. Target either frontend with the same suite:
+
+    MYFINANCEWEB_TARGET=legacy npm run test:e2e
+    MYFINANCEWEB_TARGET=react npm run test:e2e
+
+Optional overrides: `MYFINANCEWEB_SITE_DIR` (explicit absolute static root), `MYFINANCEWEB_E2E_PORT` (default `18000`), and `MYFINANCEWEB_PYTHON` (override Python interpreter; by default auto-selects `python3` if `flask` and `psycopg` are installed, otherwise falls back to `uv run --no-project --python 3.13 --with-requirements ../app/requirements.txt python`).
+
+CI (`.github/workflows/myfinanceweb-tests.yml`) runs `logic`, `api` (against disposable PostgreSQL 19), and `frontend` (`npm ci --strict-peer-deps`, typecheck, build, `stage-release.sh verify dist`, and the Playwright parity suite against both `legacy` and `react`).
 
 ## first deploy
 
@@ -219,3 +243,31 @@ A finished rollout does not prove that data loads, because the probes never touc
     done
 
 Both must be `200`. `503` means the database part failed: check the role, grants, tables, `pg_hba.conf`, and secret. `000` means no connection or a certificate problem.
+
+## react frontend release and rollback (opt-in)
+
+By default, `deployment.yaml` still mounts `/home/nathan/git/mykube/myfinanceweb/site`, so existing `./myfinanceweb/deploy.sh` and `./deploy-all.sh` runs keep working with no release staged. Cutover to the built React frontend is opt-in and builds off `rpi5` so Node stays off the Pi.
+
+1. Build and verify locally from a clean locked install:
+
+       cd myfinanceweb/frontend
+       npm ci --strict-peer-deps
+       npm run typecheck && npm run build
+       ../stage-release.sh verify dist
+
+2. Stage the built `dist/` tree into a new immutable release directory outside the Git checkout (never overwrite a live release). For example, stage locally and copy to `rpi5` under `/srv/myfinanceweb/releases/<release-id>`:
+
+       release_id="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)"
+       ./myfinanceweb/stage-release.sh stage "$release_id" /tmp/myfinanceweb-releases myfinanceweb/frontend/dist
+       scp -rp "/tmp/myfinanceweb-releases/${release_id}" "/tmp/myfinanceweb-releases/${release_id}.sha256" rpi5:/srv/myfinanceweb/releases/
+       ssh rpi5 "/home/nathan/git/mykube/myfinanceweb/stage-release.sh check /srv/myfinanceweb/releases/${release_id}"
+
+   `stage-release.sh` validates `index.html`, rejects external asset URLs, confirms every referenced local asset exists inside `dist/`, sets readable permissions for UID 10001 (`u+rwX,go+rX,go-w`), and writes and verifies `<release-id>.sha256`.
+
+3. Opt in to cutover by updating only `spec.template.spec.volumes[0].hostPath.path` in `myfinanceweb/deployment.yaml` to `/srv/myfinanceweb/releases/<release-id>`. Keep `mountPath: /srv/site`, `SITE_DIR: /srv/site`, `type: Directory`, and `strategy.type: Recreate` unchanged.
+
+4. Deploy on `rpi5` with `./myfinanceweb/deploy.sh` (or `./deploy-all.sh` after staging). On `rpi5` (or when `MYFINANCEWEB_CHECK_SITE=1`), `deploy.sh` checks that `hostPath.path` exists, contains `index.html`, and passes the mandatory asset, permission and checksum checks for staged releases.
+
+5. Verify after cutover (read-only): check the HTTPS page, referenced JS and CSS assets return `200`, both book API endpoints return `200` (see [check after deploy](#check-after-deploy)), and confirm rendered totals, charts, and Excel download match expectations. Refresh an already-open tab after the `Recreate` rollout completes.
+
+6. Roll back for any wrong amount, broken edit workflow, or missing asset: restore the previous `hostPath.path` (for the first switch, `/home/nathan/git/mykube/myfinanceweb/site`) in `myfinanceweb/deployment.yaml`, redeploy with `./myfinanceweb/deploy.sh`, and repeat the smoke checks. Keep the previous release directory intact until rollback is proven.
