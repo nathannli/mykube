@@ -36,7 +36,7 @@ const categoriesRegion = (page: Page) => page.getByRole("region", { name: "Categ
 const pivotRegion = (page: Page) => page.getByRole("region", { name: "Month by category" }).first();
 const txRegion = (page: Page) => page.getByRole("region", { name: "Transactions" });
 
-test.describe("myfinanceweb parity", () => {
+test.describe("myfinanceweb", () => {
   test.beforeEach(async ({ request }) => {
     await resetFixtures(request);
   });

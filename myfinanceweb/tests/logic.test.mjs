@@ -7,7 +7,7 @@ import {
   parseCents, formatCents, changesFor, isChanged, splitStatus, undoOf, applyToBook,
   parseRoute, routeHash, contributionYears, contributionThrough, contributionPlans, contributionTotals, monthlyContributions,
   allContributionPlans, yearlyContributions, withFhsaRoom,
-} from "../site/logic.js";
+} from "../frontend/src/domain/logic.ts";
 
 // Category and subcategory ids overlap on purpose, as they do in the database.
 const HOME = 1, FOOD = 2, TRAVEL = 3;

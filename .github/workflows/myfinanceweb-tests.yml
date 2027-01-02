@@ -117,14 +117,8 @@ jobs:
         run: ../tests/release.sh dist
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: Run E2E parity suite against legacy site
-        env:
-          MYFINANCEWEB_TARGET: legacy
-        run: npm run test:e2e -- --update-snapshots=all
-      - name: Run E2E parity suite against built React site
-        env:
-          MYFINANCEWEB_TARGET: react
-        run: npm run test:e2e -- --update-snapshots=none
+      - name: Test built React site
+        run: npm run test:e2e
       - name: Test React edits against PostgreSQL
         run: npm run test:postgres
       - name: Save browser diagnostics

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { crc32 } from "node:zlib";
-import { buildRows } from "../site/logic.js";
-import { transactionsXlsx } from "../site/xlsx.js";
+import { buildRows } from "../frontend/src/domain/logic.ts";
+import { transactionsXlsx } from "../frontend/src/domain/xlsx.ts";
 
 const tx = (id, date, cost_cents, extra = {}) => ({
   id, date, merchant: "Example Shop", cost_cents, adjusted_cents: null, subcategory_id: 1, comments: null, splits: null,

@@ -11,9 +11,7 @@ if [[ "${MYFINANCEWEB_CHECK_SITE:-}" == "1" || "$(hostname -s)" == "rpi5" ]]; th
     echo "Site directory is missing or lacks index.html: ${site_path:-<unset>}" >&2
     exit 1
   fi
-  if [[ "$site_path" != "/home/nathan/git/mykube/myfinanceweb/site" ]]; then
-    ./stage-release.sh check "$site_path"
-  fi
+  ./stage-release.sh check "$site_path"
 fi
 
 # create namespace if not exist

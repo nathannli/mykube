@@ -144,7 +144,7 @@ button {
   background: var(--surface-2);
 }
 
-/* Neutralize @heroui/styles .button defaults that legacy.css relies on not having. */
+/* Neutralize @heroui/styles .button defaults. */
 .button {
   display: inline-block;
   position: static;

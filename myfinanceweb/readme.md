@@ -6,20 +6,19 @@ Website that replaces the two Metabase finance dashboards. A small Flask app (`n
 
 - **Backend:** Python 3.13 with Flask, served by Werkzeug's built-in server in the container; psycopg 3 (`psycopg[binary]`) talks to PostgreSQL.
 - **Database:** PostgreSQL 19 on `rpi5`, databases `finance` and `parents_finance`, role `finance_web` with column-level update grants.
-- **Frontend:** vanilla JavaScript ES modules, HTML and CSS, with ECharts vendored under `site/vendor/`; no framework or build step.
+- **Frontend:** React, TypeScript, Vite, HeroUI and Tailwind CSS with ECharts under `frontend/public/vendor/`.
 - **Packaging:** Docker image `nathannnli/myfinanceweb` built from `app/Dockerfile` (multi-platform via `app/dockerbuild.sh`) and pushed to Docker Hub.
 - **Deployment:** Kubernetes on `rpi5` via `deployment.yaml`, `service.yaml` and `ingress.yaml`; the site directory is mounted from the host and served at `myfinance.internal`.
-- **Tests:** Python `unittest` for the Flask API against a disposable PostgreSQL on `127.0.0.1:5434`, and Node's built-in test runner (`node:test`) for the frontend logic in `site/logic.js` and the Excel file in `site/xlsx.js`.
+- **Tests:** Python `unittest` for the Flask API against a disposable PostgreSQL on `127.0.0.1:5434`, and Node's built-in test runner (`node:test`) for the frontend logic in `frontend/src/domain/logic.ts` and the Excel file in `frontend/src/domain/xlsx.ts`.
 
 **There is no login.** Everyone on the home network or VPN can read and change both books. The network is the only protection, so never publish this app to the internet: no public DNS name, port forward, or tunnel.
 
 ## layout
 
-- `site/`: legacy page files served by default until cutover. `logic.js` holds all calculations, `charts.js` the charts, `contributions.js` the registered contributions tab, `transactions.js` the table, `xlsx.js` the Excel download, `app.js` loading and controls. ECharts is stored in `vendor/`. The pod mounts this folder at `/srv/site` from `/home/nathan/git/mykube/myfinanceweb/site`.
-- `frontend/`: React + strict TypeScript + Vite + HeroUI replacement frontend built alongside `site/`. Includes `playwright.config.ts` and `e2e/` (synthetic fixtures, Flask fixture runner, XLSX verifier, and parity browser tests). Generated `dist/`, `node_modules/`, and Playwright reports are gitignored.
+- `frontend/`: React application, Playwright browser tests and synthetic fixtures. Vite builds the static release in `dist/`.
 - `app/`: Flask server (`server.py`), its tests, `requirements.txt`, `Dockerfile`, and `dockerbuild.sh`. The image holds only the server and its requirements.
 - `db/grants.sql`: grants for the database role `finance_web`, used by the tests and on the live server.
-- `tests/`: tests for `logic.js` and `xlsx.js`.
+- `tests/`: TypeScript domain tests and release checks.
 - `stage-release.sh`: verifies a built `dist/` tree (checks `index.html`, local asset references, no external URLs, readable permissions for UID 10001) and stages it into a new immutable versioned directory with an adjacent `.sha256` checksum file.
 - `deployment.yaml`, `service.yaml`, `ingress.yaml`: Kubernetes objects. The pod runs on `rpi5` with rollout strategy `Recreate`. The service is `ClusterIP`, so the ingress host `myfinance.internal` is the only way in from outside the cluster.
 - `deploy.sh`: checks the `hostPath.path` directory (including mandatory checksums for staged releases) when running on `rpi5` or with `MYFINANCEWEB_CHECK_SITE=1`, creates the namespace, applies the YAML files in this folder, and restarts the pod. It works from any folder.
@@ -107,7 +106,7 @@ In both files:
 - **Original amount** is `cost`, before any edit. For a split only the first part holds it, so that column adds up too.
 - Dates are Excel dates and amounts are numbers. Merchants, comments and names are stored as text, never as formulas.
 
-The browser builds the file in `site/xlsx.js` from the rows it already has, so there is no extra API request, server code or library.
+The browser builds the file in `frontend/src/domain/xlsx.ts` from the rows it already has, so there is no extra API request, server code or library.
 
 ## tests
 
@@ -120,7 +119,7 @@ The API tests need a disposable Postgres and connect only to `127.0.0.1:5434`. F
     (cd myfinanceweb/app && uv run --no-project --python 3.13 --with-requirements requirements.txt python -m unittest -v)
     docker stop myfinanceweb-test
 
-### frontend verification and browser parity tests
+### frontend verification and browser tests
 
 The frontend project in `myfinanceweb/frontend/` uses Node 24 and a locked npm install. Install dependencies and Playwright Chromium once:
 
@@ -133,14 +132,11 @@ Run type checks, unit tests, production build, and browser tests:
     cd myfinanceweb/frontend
     npm run verify
 
-`npm run test:e2e` runs the Playwright suite in `e2e/` against the real Flask server (`app/server.py`) backed by in-memory synthetic fixtures (`e2e/fixtures.json` via `e2e/fixture_server.py`). It never reads real financial records or connects to PostgreSQL. Target either frontend with the same suite:
-
-    MYFINANCEWEB_TARGET=legacy npm run test:e2e -- --update-snapshots=all
-    MYFINANCEWEB_TARGET=react npm run test:e2e -- --update-snapshots=none
+`npm run test:e2e` runs the Playwright suite in `e2e/` against the real Flask server (`app/server.py`) backed by in-memory synthetic fixtures (`e2e/fixtures.json` via `e2e/fixture_server.py`). It never reads real financial records or connects to PostgreSQL. Run it after building with `npm run test:e2e`.
 
 Optional overrides: `MYFINANCEWEB_SITE_DIR` (explicit absolute static root), `MYFINANCEWEB_E2E_PORT` (default `18000`), and `MYFINANCEWEB_PYTHON` (override Python interpreter; by default auto-selects `python3` if `flask` and `psycopg` are installed, otherwise falls back to `uv run --no-project --python 3.13 --with-requirements ../app/requirements.txt python`).
 
-Run the legacy suite first. It generates temporary screenshot references for desktop and mobile in light and dark modes. React compares against those images using the same Chromium build. This detects differences between the two frontends. Changes shared by both can pass. Before retiring the legacy site, replace it with reviewed Linux baselines.
+Desktop and mobile tests check visible regions, horizontal layout, chart dimensions and financial values in light and dark modes.
 
 The myfinanceweb workflow cancels superseded runs on the same ref and limits each job to 5–20 minutes. It checks types and lint in application code, Playwright tests and configuration. Failed browser runs retain reports, screenshots and traces for seven days. The dependency job fails for high or critical npm advisories and any known vulnerability in the resolved Python application dependencies.
 
@@ -228,16 +224,18 @@ A running pod keeps the old values until `deploy.sh` restarts it.
 
 ## build and deploy
 
+Stage the frontend as described below before deploying. On the first rollout, switch the running pod to the staged release before pulling the commit that removes the mounted files.
+
 Build and push the Flask image when `app/server.py` or `app/requirements.txt` changes:
 
     cd myfinanceweb/app
     ./dockerbuild.sh v7
 
-The tag must match `image` in `deployment.yaml`. The image must be pushed, and `rpi5` must have the updated files (commit and pull, or copy them), before you run on `rpi5` from the repo checkout:
+The image tag must match `deployment.yaml`. After the first frontend rollout, deploy subsequent changes from the updated checkout on `rpi5`:
 
     ./myfinanceweb/deploy.sh
 
-Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myfinance.internal/`. Changes to `site/` show up without a restart because the folder is mounted from `rpi5`.
+Or use the root `./deploy-all.sh`. The module is also in the `homepage` bookmarks as `https://myfinance.internal/`.
 
 ### check after deploy
 
@@ -250,9 +248,9 @@ A finished rollout does not prove that data loads, because the probes never touc
 
 Both must be `200`. `503` means the database part failed: check the role, grants, tables, `pg_hba.conf`, and secret. `000` means no connection or a certificate problem.
 
-## react frontend release and rollback (opt-in)
+## React frontend release and rollback
 
-By default, `deployment.yaml` still mounts `/home/nathan/git/mykube/myfinanceweb/site`, so existing `./myfinanceweb/deploy.sh` and `./deploy-all.sh` runs keep working with no release staged. Cutover to the built React frontend is opt-in and builds off `rpi5` so Node stays off the Pi.
+Build off the Pi. Run each block from the repository root. For the first rollout, keep the old checkout on rpi5 until the new pod passes smoke checks.
 
 1. Build and verify locally from a clean locked install:
 
@@ -261,19 +259,23 @@ By default, `deployment.yaml` still mounts `/home/nathan/git/mykube/myfinanceweb
        npm run typecheck && npm run build
        ../stage-release.sh verify dist
 
-2. Stage the built `dist/` tree into a new immutable release directory outside the Git checkout (never overwrite a live release). For example, stage locally and copy to `rpi5` under `/srv/myfinanceweb/releases/<release-id>`:
+2. Stage the release and copy it to rpi5. Use a fresh ID for each subsequent build.
 
-       release_id="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)"
+       release_id=react-v1
        ./myfinanceweb/stage-release.sh stage "$release_id" /tmp/myfinanceweb-releases myfinanceweb/frontend/dist
+       ssh rpi5 "mkdir -p /srv/myfinanceweb/releases && test ! -e /srv/myfinanceweb/releases/$release_id" && \
        scp -rp "/tmp/myfinanceweb-releases/${release_id}" "/tmp/myfinanceweb-releases/${release_id}.sha256" rpi5:/srv/myfinanceweb/releases/
-       ssh rpi5 "/home/nathan/git/mykube/myfinanceweb/stage-release.sh check /srv/myfinanceweb/releases/${release_id}"
 
    `stage-release.sh` validates `index.html`, rejects external asset URLs, confirms every referenced local asset exists inside `dist/`, sets readable permissions for UID 10001 (`u+rwX,go+rX,go-w`), and writes and verifies `<release-id>.sha256`.
 
-3. Opt in to cutover by updating only `spec.template.spec.volumes[0].hostPath.path` in `myfinanceweb/deployment.yaml` to `/srv/myfinanceweb/releases/<release-id>`. Keep `mountPath: /srv/site`, `SITE_DIR: /srv/site`, `type: Directory`, and `strategy.type: Recreate` unchanged.
+3. Ensure the host path in `deployment.yaml` matches the staged release. For the first rollout, copy just the deployment files to a temporary directory on rpi5 and deploy from there while the old checkout is intact.
 
-4. Deploy on `rpi5` with `./myfinanceweb/deploy.sh` (or `./deploy-all.sh` after staging). On `rpi5` (or when `MYFINANCEWEB_CHECK_SITE=1`), `deploy.sh` checks that `hostPath.path` exists, contains `index.html`, and passes the mandatory asset, permission and checksum checks for staged releases.
+       rollout=$(ssh rpi5 mktemp -d)
+       scp myfinanceweb/{deployment.yaml,deploy.sh,stage-release.sh} "rpi5:$rollout/"
+       ssh rpi5 "cd $rollout && ./deploy.sh"
+
+4. After the first rollout passes the checks below, update the checkout on rpi5. Subsequent releases use `./myfinanceweb/deploy.sh` or `./deploy-all.sh` after staging. Deployment verifies assets, permissions and checksums on rpi5.
 
 5. Verify after cutover (read-only): check the HTTPS page, referenced JS and CSS assets return `200`, both book API endpoints return `200` (see [check after deploy](#check-after-deploy)), and confirm rendered totals, charts, and Excel download match expectations. Refresh an already-open tab after the `Recreate` rollout completes.
 
-6. Roll back for any wrong amount, broken edit workflow, or missing asset: restore the previous `hostPath.path` (for the first switch, `/home/nathan/git/mykube/myfinanceweb/site`) in `myfinanceweb/deployment.yaml`, redeploy with `./myfinanceweb/deploy.sh`, and repeat the smoke checks. Keep the previous release directory intact until rollback is proven.
+6. For first-rollout failures, redeploy from the untouched checkout on rpi5. For later rollbacks, restore the previous release path in `deployment.yaml`, redeploy and repeat the smoke checks.

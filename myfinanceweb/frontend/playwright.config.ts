@@ -6,22 +6,7 @@ import { defineConfig } from "@playwright/test";
 const frontendDir = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MYFINANCEWEB_E2E_PORT ?? "18000");
 const baseURL = `http://127.0.0.1:${port}`;
-const target = process.env.MYFINANCEWEB_TARGET ?? "legacy";
-
-function resolveSiteDir(): string {
-  if (process.env.MYFINANCEWEB_SITE_DIR) {
-    return path.resolve(process.env.MYFINANCEWEB_SITE_DIR);
-  }
-  if (target === "react") {
-    return path.join(frontendDir, "dist");
-  }
-  if (target === "legacy") {
-    return path.resolve(frontendDir, "../site");
-  }
-  throw new Error(`Unknown MYFINANCEWEB_TARGET "${target}". Use "legacy", "react", or MYFINANCEWEB_SITE_DIR.`);
-}
-
-const siteDir = resolveSiteDir();
+const siteDir = path.resolve(frontendDir, process.env.MYFINANCEWEB_SITE_DIR ?? "dist");
 const serverCommand = `${resolvePythonCommand()} e2e/fixture_server.py`;
 
 export default defineConfig({
