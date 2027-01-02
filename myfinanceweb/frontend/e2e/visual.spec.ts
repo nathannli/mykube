@@ -4,12 +4,14 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const FIXED_TIME = new Date("2026-02-15T12:00:00Z");
 
 // Both legacy and React render in the same browser/OS run against identical fixtures.
-// Keep tolerance tight to allow minor subpixel/AA variance while failing real visual regressions.
+// threshold: 0.15 absorbs minor subpixel AA variance while still catching text-color regressions
+// in both light and dark modes (e.g. "new" badge colored as .up instead of neutral .change).
 const SNAPSHOT_OPTIONS = {
   animations: "disabled" as const,
   caret: "hide" as const,
   scale: "css" as const,
-  maxDiffPixelRatio: 0.005,
+  threshold: 0.15,
+  maxDiffPixelRatio: 0,
 };
 
 type VisualProfile = {
